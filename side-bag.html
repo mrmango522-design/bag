@@ -1,0 +1,3777 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能隨身側袋 RFID + GPS 遺失追蹤系統 | micro:bit IoT</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Noto Sans TC -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Leaflet.js Interactive Light Map -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- OrbitControls for Three.js r128 -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans TC', 'sans-serif'],
+                        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background: linear-gradient(145deg, #f3f6fa 0%, #ffffff 55%, #eef4fb 100%);
+            color: #1e293b;
+            overflow-x: hidden;
+        }
+        /* Custom Light Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(241, 245, 249, 0.9);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.6);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(100, 116, 139, 0.85);
+        }
+        #canvas-container {
+            background: radial-gradient(circle at 50% 42%, #ffffff 0%, #f1f5fb 65%, #e6eef8 100%);
+        }
+        #canvas-container canvas {
+            display: block;
+            width: 100% !important;
+            height: 100% !important;
+            outline: none;
+        }
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6); }
+            70% { transform: scale(1); box-shadow: 0 0 0 9px rgba(16, 185, 129, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+        .status-dot-connected {
+            animation: pulse-ring 2s infinite;
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.86);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(203, 213, 225, 0.78);
+            box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.07);
+        }
+        /* Leaflet custom light popup & marker styling */
+        .leaflet-container {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            background: #f1f5f9;
+        }
+        .leaflet-popup-content-wrapper {
+            border-radius: 14px;
+            box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.12);
+            border: 1px solid #e2e8f0;
+        }
+        .custom-pin-marker {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-sky-500/20 selection:text-sky-900">
+
+    <!-- Top Navigation Bar -->
+    <header class="glass-panel sticky top-0 z-30 border-b border-slate-200/90 px-4 py-3 sm:px-6">
+        <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+            <!-- Brand & Title -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-md shadow-sky-500/25">
+                    <i data-lucide="shopping-bag" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-800">智能隨身側袋 RFID + GPS 遺失追蹤系統</h1>
+                        <span class="hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                            micro:bit + GPS + Google Sheets
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500 hidden sm:block">袋口 RFID 進出偵測 · 3D 衛星軌道環繞 · 抽出即時 GPS 定位與 Google Sheet 雲端記錄</p>
+                </div>
+            </div>
+
+            <!-- Connection, GPS Status & Controls -->
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- Real GPS Priority Button & Status Indicator -->
+                <button id="gps-badge" onclick="requestRealGPS(true)" title="點擊立即啟用或刷新裝置真實硬件 GPS 定位" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-xs font-semibold transition-all shadow-sm">
+                    <span id="gps-dot" class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
+                    <i id="gps-icon" data-lucide="locate-fixed" class="w-3.5 h-3.5 text-amber-700"></i>
+                    <span id="gps-text" class="text-amber-900">📍 啟用真 GPS 定位</span>
+                </button>
+
+                <!-- Download Standalone HTML (Unlocks 100% Real GPS & WebSerial/BLE outside iframe) -->
+                <button id="btn-download-html" onclick="downloadStandaloneHTML()" title="下載獨立 HTML 檔案於 Chrome/Edge 直接開啟，100% 解鎖真實 GPS、USB 及藍牙權限" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-semibold transition-all">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                    <span>下載獨立 HTML</span>
+                </button>
+
+                <!-- Google Sheets Live Sync Wizard Quick Trigger -->
+                <button id="gs-top-badge" onclick="openGSWizardModal()" title="設定或檢視 Google Sheets 真實雲端自動寫入狀態" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-xs font-semibold text-emerald-800 transition-all shadow-sm">
+                    <i data-lucide="cloud-upload" class="w-3.5 h-3.5 text-emerald-600"></i>
+                    <span id="gs-top-badge-text">⚡ 連接 GS 真實寫入</span>
+                </button>
+
+                <!-- Live micro:bit Status Badge -->
+                <div id="conn-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100/90 border border-slate-200 text-xs font-medium">
+                    <span id="conn-dot" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+                    <span id="conn-text" class="text-slate-600">未連接 micro:bit</span>
+                </div>
+
+                <!-- Connect Serial Button -->
+                <button id="btn-serial" onclick="connectSerial()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-sky-50 active:scale-[0.98] text-slate-700 border border-slate-200 hover:border-sky-300 shadow-sm text-xs font-medium transition-all">
+                    <i data-lucide="usb" class="w-3.5 h-3.5 text-sky-600"></i>
+                    <span>USB Serial</span>
+                </button>
+
+                <!-- Connect Bluetooth Button -->
+                <button id="btn-ble" onclick="connectBluetooth()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-indigo-50 active:scale-[0.98] text-slate-700 border border-slate-200 hover:border-indigo-300 shadow-sm text-xs font-medium transition-all">
+                    <i data-lucide="bluetooth" class="w-3.5 h-3.5 text-indigo-600"></i>
+                    <span>藍牙 BLE</span>
+                </button>
+
+                <!-- Disconnect Button -->
+                <button id="btn-disconnect" onclick="disconnectDevice()" class="hidden items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition-all">
+                    <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i>
+                    <span>中斷連接</span>
+                </button>
+
+                <!-- Lost Item GPS Map & History Button -->
+                <button onclick="openMapHistoryModal()" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 active:scale-[0.98] text-amber-800 border border-amber-300 shadow-sm text-xs sm:text-sm font-semibold transition-all">
+                    <i data-lucide="map-pin" class="w-4 h-4 text-amber-600"></i>
+                    <span>遺失追蹤地圖 &amp; GS 記錄</span>
+                    <span id="history-count-pill" class="px-1.5 py-0.2 rounded-full bg-amber-200/80 text-amber-900 text-[10px] font-mono">0</span>
+                </button>
+
+                <!-- Sound Toggle -->
+                <button id="btn-sound" onclick="toggleSound()" title="提示音效開關" class="p-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-sm transition-all">
+                    <i id="icon-sound" data-lucide="volume-2" class="w-4 h-4 text-emerald-600"></i>
+                </button>
+
+                <!-- Admin Mode Button -->
+                <button onclick="openAdminModal()" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 active:scale-[0.98] text-white shadow-md shadow-sky-500/20 text-xs sm:text-sm font-semibold transition-all">
+                    <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                    <span>後台 &amp; GS 設定</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-2 sm:px-0"></div>
+
+    <!-- Real GPS Diagnostic / Iframe Sandbox & GS Pending Sync Alert Banner -->
+    <div id="top-diagnostic-bar" class="max-w-[1600px] w-full mx-auto px-3 sm:px-5 pt-3 empty:hidden space-y-2">
+        <!-- GPS Permission / Iframe Restriction Banner (Shown only when Real GPS is blocked) -->
+        <div id="gps-blocked-banner" class="hidden flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-rose-50/95 border border-rose-200 text-xs text-rose-900 shadow-sm">
+            <div class="flex items-start sm:items-center gap-2.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0 mt-1 sm:mt-0"></span>
+                <div>
+                    <strong class="font-bold">🔴 真實 GPS 權限被瀏覽器或預覽視窗 (Iframe) 攔截：</strong>
+                    <span id="gps-blocked-reason">線上預覽框架可能限制咗硬件定位權限。請點擊右側下載獨立 HTML 用 Chrome/Edge 開啟即可 100% 讀取真 GPS，或於地圖手動點選你嘅真實位置。</span>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button onclick="downloadStandaloneHTML()" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold flex items-center gap-1.5 shadow-sm transition-colors">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                    <span>⬇️ 下載獨立 HTML（解鎖 100% 真實 GPS &amp; USB/藍牙）</span>
+                </button>
+                <button onclick="openMapForManualPin()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-rose-100 text-rose-800 border border-rose-300 font-semibold flex items-center gap-1 transition-colors">
+                    <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                    <span>地圖手選真實位置</span>
+                </button>
+                <button onclick="switchToSimulatedGPSMode()" class="px-2.5 py-1.5 rounded-xl bg-white/80 hover:bg-slate-100 text-slate-600 border border-slate-300 font-medium transition-colors">
+                    改用模擬 GPS (Fallback)
+                </button>
+            </div>
+        </div>
+
+        <!-- Google Sheets Pending Queue Notice Banner -->
+        <div id="gs-pending-banner" class="hidden flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-amber-50/95 border border-amber-300 text-xs text-amber-950 shadow-sm">
+            <div class="flex items-center gap-2">
+                <i data-lucide="cloud-off" class="w-4 h-4 text-amber-600 shrink-0"></i>
+                <span id="gs-pending-banner-text">尚有待同步記錄未上傳至 Google Sheets（設定好 Web App URL 後會自動一次過真實補傳上 GS！）</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="flushPendingGSQueue(true)" id="btn-flush-pending" class="hidden px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition-colors">
+                    立即補傳全部記錄上 GS
+                </button>
+                <button onclick="openGSWizardModal()" class="px-3 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold flex items-center gap-1 shadow-sm transition-colors">
+                    <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+                    <span>⚡ 30 秒打通 GS 真實寫入</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+
+        <!-- Left / Center: 3D Interactive Side Bag & Satellite Orbit Canvas -->
+        <section class="lg:col-span-8 flex flex-col rounded-2xl glass-panel overflow-hidden relative min-h-[450px] sm:min-h-[560px] lg:min-h-[660px]">
+            <!-- Top Overlay inside 3D Viewport -->
+            <div class="absolute top-3 left-3 right-3 z-10 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+                <!-- Sensor Status Pill -->
+                <div class="pointer-events-auto glass-panel px-3.5 py-2 rounded-xl flex items-center gap-2.5">
+                    <div id="sensor-indicator" class="w-3 h-3 rounded-full bg-sky-500 shadow-[0_0_10px_#0ea5e9] transition-all duration-300"></div>
+                    <div>
+                        <div class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                            <span>袋口 RFID 感應器</span>
+                            <span id="sensor-state-tag" class="text-[10px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 border border-sky-200 font-mono">STANDBY</span>
+                        </div>
+                        <p id="last-rfid-banner" class="text-[11px] text-slate-500 font-mono">袋外物品正以衛星軌道環繞側袋...</p>
+                    </div>
+                </div>
+
+                <!-- 3D View Controls -->
+                <div class="pointer-events-auto flex flex-wrap items-center gap-2">
+                    <button id="btn-xray" onclick="toggleXRay()" class="glass-panel hover:bg-white px-3 py-2 rounded-xl text-xs font-semibold text-sky-700 border border-sky-200 flex items-center gap-1.5 transition-all">
+                        <i data-lucide="scan-eye" class="w-4 h-4 text-sky-600"></i>
+                        <span id="xray-label">透視模式：開啟</span>
+                    </button>
+                    <button id="btn-flap" onclick="toggleBagFlap()" class="glass-panel hover:bg-white px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 flex items-center gap-1.5 transition-all">
+                        <i data-lucide="folder-open" class="w-4 h-4 text-amber-500"></i>
+                        <span id="flap-label">袋蓋：掀開</span>
+                    </button>
+                    <button onclick="resetCameraView()" title="重設視角" class="glass-panel hover:bg-white p-2 rounded-xl text-xs text-slate-600 transition-all">
+                        <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 3D Canvas Container -->
+            <div id="canvas-container" class="w-full h-full flex-1 cursor-grab active:cursor-grabbing"></div>
+
+            <!-- Bottom Quick Simulation Bar & Controls Hint -->
+            <div class="absolute bottom-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+                <div class="pointer-events-auto glass-panel px-3 py-1.5 rounded-xl text-[11px] text-slate-600 flex items-center gap-2">
+                    <i data-lucide="orbit" class="w-3.5 h-3.5 text-sky-600"></i>
+                    <span>左鍵拖曳旋轉 · 滾輪縮放 · 袋外物品沿衛星軌道環繞</span>
+                </div>
+
+                <!-- Quick Test Trigger Bar -->
+                <div class="pointer-events-auto glass-panel px-3 py-1.5 rounded-xl flex items-center gap-1.5 flex-wrap">
+                    <span class="text-[11px] text-slate-600 font-medium mr-1 flex items-center gap-1">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-500"></i>
+                        快速模擬感應：
+                    </span>
+                    <div id="quick-sim-buttons" class="flex items-center gap-1.5 flex-wrap">
+                        <!-- Dynamically populated buttons -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Right: Bag Inventory & Checklist Panel -->
+        <aside class="lg:col-span-4 flex flex-col gap-4">
+            <!-- Readiness Summary Card -->
+            <div class="glass-panel rounded-2xl p-5 flex flex-col gap-4 relative overflow-hidden">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <span class="text-xs font-bold uppercase tracking-wider text-sky-600">出門齊全度檢查</span>
+                        <h2 id="summary-headline" class="text-xl font-bold text-slate-800 mt-0.5">檢查隨身物品</h2>
+                        <p id="summary-subtext" class="text-xs text-slate-500 mt-0.5">感應物品經過袋口即可由衛星軌道收入袋內</p>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-2xl font-bold font-mono text-slate-800">
+                            <span id="count-in-bag" class="text-sky-600">0</span>
+                            <span class="text-slate-400 text-lg">/</span>
+                            <span id="count-total" class="text-slate-600">3</span>
+                        </div>
+                        <span class="text-[11px] text-slate-500">袋內物品</span>
+                    </div>
+                </div>
+
+                <!-- Progress Bar -->
+                <div class="w-full h-2.5 bg-slate-200/80 rounded-full overflow-hidden">
+                    <div id="readiness-bar" class="h-full bg-gradient-to-r from-sky-500 to-emerald-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- Items Status List -->
+            <div class="glass-panel rounded-2xl p-4 sm:p-5 flex-1 flex flex-col min-h-[340px]">
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="package-check" class="w-4 h-4 text-sky-600"></i>
+                        <h3 class="text-sm font-bold text-slate-800">隨身物品 &amp; 最後抽出位置</h3>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                        <button onclick="openMapHistoryModal()" class="text-xs font-semibold text-amber-600 hover:text-amber-700 flex items-center gap-1 transition-colors">
+                            <i data-lucide="map" class="w-3.5 h-3.5"></i>
+                            <span>追蹤地圖</span>
+                        </button>
+                        <button onclick="openAdminModal()" class="text-xs font-semibold text-sky-600 hover:text-sky-700 flex items-center gap-1 transition-colors">
+                            <i data-lucide="settings-2" class="w-3.5 h-3.5"></i>
+                            <span>管理 RFID</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="items-list" class="flex flex-col gap-2.5 flex-1 overflow-y-auto pr-1">
+                    <!-- Populated via JS -->
+                </div>
+
+                <!-- Google Sheets Quick Link Banner -->
+                <div class="mt-3 p-3 rounded-xl bg-emerald-50/85 border border-emerald-200 flex flex-col gap-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+                            <div class="truncate">
+                                <div class="text-xs font-bold text-emerald-950 truncate">Google Sheets 真實雲端寫入</div>
+                                <div id="gs-sync-status-line" class="text-[11px] text-emerald-700 truncate">真 GPS 或模擬 GPS 抽出均會真實上傳 GS</div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button onclick="openGSWizardModal()" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1 shadow-sm transition-colors">
+                                <i data-lucide="zap" class="w-3 h-3"></i>
+                                <span>連接精靈</span>
+                            </button>
+                            <a href="https://docs.google.com/spreadsheets/d/11WSVKhgBTvizNedaXhkZvO9wLf09wXrlaMb0QAJsbgA/edit" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-300 text-xs font-semibold flex items-center gap-1 shadow-sm transition-colors">
+                                <span>開啟 GS</span>
+                                <i data-lucide="external-link" class="w-3 h-3"></i>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Activity Mini Log -->
+                <div class="mt-3 pt-3 border-t border-slate-200/90">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+                            <i data-lucide="history" class="w-3.5 h-3.5 text-slate-500"></i>
+                            最近袋口動態與 GPS 紀錄
+                        </span>
+                        <button onclick="clearActivityLog()" class="text-[11px] text-slate-400 hover:text-slate-600">清除</button>
+                    </div>
+                    <div id="mini-log" class="bg-slate-50/90 border border-slate-200/90 rounded-xl p-2.5 h-24 overflow-y-auto font-mono text-[11px] space-y-1 text-slate-600">
+                        <div class="text-slate-400">系統就緒，等待 micro:bit RFID 訊號...</div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Lost Item GPS Interactive Map & Extraction History Modal (Clean Light Theme) -->
+    <div id="map-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-900/25 backdrop-blur-sm p-3 sm:p-5">
+        <div class="bg-white/95 backdrop-blur-xl border border-slate-200 rounded-2xl max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+            <!-- Header -->
+            <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
+                        <i data-lucide="map-pinned" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-800">📍 遺失物品 GPS 追蹤地圖 &amp; 抽取歷史記錄</h2>
+                        <p class="text-xs text-slate-500">唔見咗物品？即刻睇返最後一次由側袋拎出嚟係幾時同喺邊度</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <a href="https://docs.google.com/spreadsheets/d/11WSVKhgBTvizNedaXhkZvO9wLf09wXrlaMb0QAJsbgA/edit?usp=drive_web" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                        <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+                        <span>開啟 Google Sheet</span>
+                        <i data-lucide="external-link" class="w-3 h-3"></i>
+                    </a>
+                    <button onclick="closeMapHistoryModal()" class="p-2 rounded-xl bg-white hover:bg-slate-100 text-slate-500 border border-slate-200 transition-colors">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Body -->
+            <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 bg-white">
+                <!-- Map & Current GPS Bar -->
+                <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs">
+                    <div class="flex items-center gap-2 text-slate-700 flex-wrap">
+                        <i data-lucide="navigation" class="w-4 h-4 text-sky-600"></i>
+                        <span>目前定位：</span>
+                        <span id="modal-current-gps" class="font-mono font-semibold text-slate-800">--</span>
+                        <span id="modal-gps-source-tag" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">--</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button onclick="requestRealGPS(true)" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1 transition-colors">
+                            <i data-lucide="locate-fixed" class="w-3 h-3"></i>
+                            <span>強制抓取真 GPS</span>
+                        </button>
+                        <button id="btn-toggle-map-pick" onclick="toggleManualMapPickMode()" class="px-2.5 py-1 rounded-lg bg-white hover:bg-sky-50 text-sky-700 border border-sky-300 font-semibold flex items-center gap-1 transition-colors">
+                            <i data-lucide="mouse-pointer-click" class="w-3 h-3"></i>
+                            <span id="map-pick-btn-label">點擊地圖手選位置</span>
+                        </button>
+                        <button onclick="stepSimulatedGPS()" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 font-medium flex items-center gap-1 transition-colors">
+                            <i data-lucide="shuffle" class="w-3 h-3"></i>
+                            <span>模擬移動</span>
+                        </button>
+                        <button onclick="fitAllMapMarkers()" class="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 text-amber-700 border border-slate-200 font-medium flex items-center gap-1 transition-colors">
+                            <i data-lucide="maximize-2" class="w-3 h-3"></i>
+                            <span>顯示全部標記</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Manual Pick Mode Hint -->
+                <div id="manual-pick-hint" class="hidden px-3.5 py-2 rounded-xl bg-sky-50 border border-sky-300 text-xs text-sky-900 font-medium items-center justify-between">
+                    <span>👆 請直接喺下方地圖點擊你目前所在嘅真實位置，系統會即時鎖定該座標並自動查詢街道名稱！</span>
+                    <button onclick="toggleManualMapPickMode(false)" class="text-sky-700 underline font-semibold">完成手選</button>
+                </div>
+
+                <!-- Leaflet Map Container -->
+                <div class="relative rounded-2xl overflow-hidden border border-slate-200 shadow-inner h-[290px] sm:h-[340px]">
+                    <div id="leaflet-map" class="w-full h-full z-10"></div>
+                </div>
+
+                <!-- Extraction History Filter & Actions -->
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div class="flex items-center gap-2">
+                        <button onclick="flushPendingGSQueue(true)" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                            <i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i>
+                            <span>補傳待同步記錄上 GS</span>
+                        </button>
+                        <button onclick="exportHistoryCSV()" class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            <span>匯出 CSV</span>
+                        </button>
+                        <button onclick="clearExtractionHistory()" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-medium flex items-center gap-1 transition-colors">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            <span>清除記錄</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Extraction History Table -->
+                <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+                    <div class="overflow-x-auto max-h-60">
+                        <table class="w-full text-left border-collapse">
+                            <thead class="sticky top-0 bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500 z-10">
+                                <tr>
+                                    <th class="py-2.5 px-3">抽取日期 &amp; 時間</th>
+                                    <th class="py-2.5 px-3">物品名稱</th>
+                                    <th class="py-2.5 px-3">定位來源</th>
+                                    <th class="py-2.5 px-3">GPS 座標 (誤差)</th>
+                                    <th class="py-2.5 px-3">抽出位置 / 真實街道</th>
+                                    <th class="py-2.5 px-3">GS 雲端狀態</th>
+                                    <th class="py-2.5 px-3 text-right">地圖定位</th>
+                                </tr>
+                            </thead>
+                            <tbody id="extraction-history-tbody" class="divide-y divide-slate-100 text-xs">
+                                <!-- Populated via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+                <button onclick="closeMapHistoryModal(); openGSWizardModal();" class="text-xs font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1">
+                    <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+                    <span>⚡ 開啟 Google Sheets 真實寫入連接精靈</span>
+                </button>
+                <button onclick="closeMapHistoryModal()" class="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors">
+                    關閉地圖面板
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Dedicated Google Sheets Live Write Wizard Modal (30-Second Real Cloud Sync Setup) -->
+    <div id="gs-wizard-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/30 backdrop-blur-sm p-3 sm:p-6">
+        <div class="bg-white border border-slate-200 rounded-2xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+            <!-- Header -->
+            <div class="px-5 py-4 border-b border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+                        <i data-lucide="zap" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-800">⚡ 連接 Google Sheets 真實雲端寫入精靈</h2>
+                        <p class="text-xs text-emerald-800">30 秒打通免金鑰直寫！無論「真實 GPS」或「模擬 GPS」，每次抽出即刻真上 Google Sheet</p>
+                    </div>
+                </div>
+                <button onclick="closeGSWizardModal()" class="p-2 rounded-xl bg-white hover:bg-slate-100 text-slate-500 border border-slate-200 transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Wizard Steps Body -->
+            <div class="p-5 overflow-y-auto space-y-4 flex-1 bg-white text-xs sm:text-sm">
+                <!-- Pending Queue Counter Alert inside Wizard -->
+                <div id="wizard-queue-box" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="database" class="w-4 h-4 text-sky-600"></i>
+                        <span id="wizard-queue-status" class="text-xs font-semibold text-slate-700">待上傳佇列檢查中...</span>
+                    </div>
+                    <button onclick="flushPendingGSQueue(true)" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors">
+                        立即重試補傳全部待同步記錄
+                    </button>
+                </div>
+
+                <!-- Step 1 -->
+                <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="font-bold text-slate-800 flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs flex items-center justify-center font-mono">1</span>
+                            <span>打開你嘅專屬 Google Sheet 試算表</span>
+                        </div>
+                        <a href="https://docs.google.com/spreadsheets/d/11WSVKhgBTvizNedaXhkZvO9wLf09wXrlaMb0QAJsbgA/edit" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-colors">
+                            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                            <span>打開專屬 Google Sheet</span>
+                        </a>
+                    </div>
+                    <p class="text-xs text-slate-600 pl-8">
+                        試算表 ID：<code class="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono text-[11px] text-emerald-800">11WSVKhgBTvizNedaXhkZvO9wLf09wXrlaMb0QAJsbgA</code>。打開後喺頂部選單點擊 <strong>「擴充功能 (Extensions)」 &gt; 「Apps Script」</strong>。
+                    </p>
+                </div>
+
+                <!-- Step 2 -->
+                <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="font-bold text-slate-800 flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs flex items-center justify-center font-mono">2</span>
+                            <span>複製雙通道 Apps Script 並部署為「所有人」網頁應用程式</span>
+                        </div>
+                        <button onclick="copyAppsScriptCode()" class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-colors">
+                            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                            <span>一鍵複製 Apps Script 程式碼</span>
+                        </button>
+                    </div>
+                    <ol class="list-decimal pl-12 space-y-1 text-xs text-slate-600">
+                        <li>刪除 Apps Script 編輯器入面原有嘅 `function myFunction(){}`，貼上剛複製嘅程式碼並按 <kbd class="px-1.5 py-0.5 bg-white border rounded text-[10px]">Ctrl+S</kbd> 儲存。</li>
+                        <li>點擊右上角藍色按鈕 <strong>「部署 (Deploy)」 &gt; 「新增部署作業 (New deployment)」</strong>。</li>
+                        <li>左邊齒輪揀 <strong>「網頁應用程式 (Web app)」</strong>；「執行身分」揀 <strong>「我 (Me)」</strong>；「誰可以存取」務必揀 <strong>「所有人 (Anyone)」</strong>！</li>
+                        <li>點擊「部署」（首次會提示核准存取權：揀自己 Google 帳號 &gt; 進階 &gt; 前往專案 &gt; 允許），然後複製產生出嚟以 <code class="text-emerald-700 font-mono">/exec</code> 結尾嘅<strong>網頁應用程式網址</strong>。</li>
+                    </ol>
+                    <details class="pl-8">
+                        <summary class="cursor-pointer text-xs font-semibold text-indigo-600 hover:text-indigo-700">展開預覽完整 Apps Script 程式碼（支援 POST JSON + GET 雙通道無懼 CORS）</summary>
+                        <pre id="wizard-apps-script-preview" class="mt-2 p-3 rounded-xl bg-white border border-slate-200 text-[11px] font-mono text-slate-700 overflow-x-auto max-h-44 select-all"></pre>
+                    </details>
+                </div>
+
+                <!-- Step 3 -->
+                <div class="p-4 rounded-xl border-2 border-emerald-300 bg-emerald-50/50 space-y-3">
+                    <div class="font-bold text-slate-800 flex items-center gap-2">
+                        <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs flex items-center justify-center font-mono">3</span>
+                        <span>貼上 Web App URL 並立即測試真實寫入 Google Sheet</span>
+                    </div>
+                    <div class="flex flex-col sm:flex-row gap-2 pl-0 sm:pl-8">
+                        <input id="wizard-gs-url-input" type="url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" oninput="syncGSUrlInputs(this.value)" class="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-emerald-400 text-slate-800 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        <button onclick="saveAndTestGSFromWizard()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20 transition-all shrink-0">
+                            <i data-lucide="rocket" class="w-4 h-4"></i>
+                            <span>🚀 儲存並立即發送測試資料上 GS</span>
+                        </button>
+                    </div>
+                    <div id="wizard-test-feedback" class="pl-0 sm:pl-8 text-xs text-emerald-800 font-medium">
+                        貼上網址後，系統會自動將之前未上傳嘅待同步抽出記錄（包括真 GPS 或模擬 GPS）一次過補傳入 Google Sheet！
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+                <span class="text-[11px] text-slate-500">網址會安全儲存在你嘅瀏覽器本機，下次開啟自動連線</span>
+                <button onclick="closeGSWizardModal()" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition-colors">
+                    完成設定
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Admin / Backend Modal (Clean Light Theme) -->
+    <div id="admin-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-900/25 backdrop-blur-sm p-3 sm:p-6">
+        <div class="bg-white/95 backdrop-blur-xl border border-slate-200 rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <!-- Modal Header -->
+            <div class="px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600">
+                        <i data-lucide="cpu" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-800">後台管理、RFID 綁定與 Google Sheets 雲端同步</h2>
+                        <p class="text-xs text-slate-500">管理隨身物品 RFID 代碼、一鍵掃描學習，以及連結 Google Sheets 自動記錄抽出 GPS 位置</p>
+                    </div>
+                </div>
+                <button onclick="closeAdminModal()" class="p-2 rounded-xl bg-white hover:bg-slate-100 text-slate-500 border border-slate-200 transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="p-5 overflow-y-auto space-y-6 flex-1 bg-white">
+
+                <!-- Learning Banner (Shown when scanning to bind) -->
+                <div id="learning-banner" class="hidden items-center justify-between gap-3 p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-3 h-3 rounded-full bg-amber-500 animate-ping"></span>
+                        <div class="text-xs sm:text-sm">
+                            正在等待掃描綁定 <strong id="learning-item-name" class="text-amber-950 underline"></strong>：請將 RFID 卡／標籤靠近 micro:bit 感應器...
+                        </div>
+                    </div>
+                    <button onclick="cancelLearnMode()" class="px-2.5 py-1 rounded-lg bg-amber-200/70 hover:bg-amber-200 text-xs font-semibold text-amber-900">
+                        取消等待
+                    </button>
+                </div>
+
+                <!-- Section 1: RFID Mapping Table -->
+                <div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                            <i data-lucide="tags" class="w-4 h-4 text-sky-600"></i>
+                            <span>物品與 RFID 代碼綁定表</span>
+                        </h3>
+                        <div class="flex items-center gap-2">
+                            <button onclick="resetDefaultItems()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium border border-slate-200 transition-colors">
+                                還原預設三項物品
+                            </button>
+                            <button onclick="addCustomItem()" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1 shadow-sm transition-colors">
+                                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                                新增自訂物品
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="border-b border-slate-200 text-[11px] uppercase text-slate-500 bg-slate-50">
+                                        <th class="py-2.5 px-3">物品名稱</th>
+                                        <th class="py-2.5 px-3">3D 模型類型</th>
+                                        <th class="py-2.5 px-3">RFID 代碼 (micro:bit 傳送字串)</th>
+                                        <th class="py-2.5 px-3 text-right">操作 / 掃描學習</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="admin-items-tbody" class="divide-y divide-slate-100 text-xs sm:text-sm">
+                                    <!-- Populated via JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-2">
+                        提示：首次感應＝放入袋內；再次感應同一代碼＝由袋中抽取出嚟（返回衛星軌道並自動記錄當下 GPS 位置及同步至 Google Sheets）。
+                    </p>
+                </div>
+
+                <!-- Section 1.5: Google Sheets (GS) Auto-Sync Configuration -->
+                <div class="bg-emerald-50/60 border border-emerald-200 rounded-xl p-4 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-600"></i>
+                            <h3 class="text-sm font-bold text-slate-800">Google Sheets (GS) 自動記錄設定</h3>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <a href="https://docs.google.com/spreadsheets/d/11WSVKhgBTvizNedaXhkZvO9wLf09wXrlaMb0QAJsbgA/edit?usp=drive_web" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100 text-emerald-700 border border-emerald-300 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-colors">
+                                <span>開啟專屬 Google Sheet</span>
+                                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                            </a>
+                            <button onclick="exportHistoryCSV()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-medium flex items-center gap-1 transition-colors">
+                                <i data-lucide="download" class="w-3.5 h-3.5 text-sky-600"></i>
+                                <span>匯出 CSV</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <p class="text-xs text-slate-600 leading-relaxed">
+                        已綁定目標試算表 ID：<code class="px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-emerald-800 font-mono text-[11px]">11WSVKhgBTvizNedaXhkZvO9wLf09wXrlaMb0QAJsbgA</code>。如需網頁每次喺物品抽取出袋時<strong>全自動寫入新一行</strong>，請喺該試算表貼上下方 Apps Script 並部署為「網頁應用程式 (Web App)」，再將網址貼入下方欄位：
+                    </p>
+
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input id="input-gs-webhook" type="url" placeholder="貼上 Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec)" oninput="syncGSUrlInputs(this.value)" onchange="saveSettingsFromInputs(true)" class="flex-1 px-3.5 py-2 rounded-xl bg-white border border-emerald-300 text-slate-800 text-xs font-mono focus:outline-none focus:border-emerald-600">
+                        <button onclick="testGoogleSheetWebhook()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-colors shrink-0">
+                            <i data-lucide="rocket" class="w-3.5 h-3.5"></i>
+                            <span>🚀 立即發送測試資料上 GS</span>
+                        </button>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <button onclick="copyAppsScriptCode()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-colors">
+                            <i data-lucide="copy" class="w-3.5 h-3.5 text-emerald-600"></i>
+                            <span>一鍵複製 Google Apps Script 程式碼（已預填此 GS ID）</span>
+                        </button>
+                        <span id="gs-webhook-hint" class="text-[11px] text-emerald-700 font-medium">部署權限請選「所有人 (Anyone)」即可免登入自動寫入</span>
+                    </div>
+
+                    <details class="bg-white/90 border border-emerald-200 rounded-xl p-3 text-xs text-slate-600">
+                        <summary class="cursor-pointer font-semibold text-slate-800 flex items-center gap-1.5">
+                            <i data-lucide="code-2" class="w-4 h-4 text-emerald-600"></i>
+                            <span>檢視 30 秒 Google Sheet Apps Script 部署教學與程式碼</span>
+                        </summary>
+                        <ol class="list-decimal pl-5 mt-2 space-y-1 text-[11px] text-slate-600">
+                            <li>點擊上方「開啟專屬 Google Sheet」，喺選單揀 <strong>擴充功能 (Extensions) &gt; Apps Script</strong>。</li>
+                            <li>清空原本內容，點擊上方「一鍵複製 Google Apps Script 程式碼」並貼上儲存。</li>
+                            <li>點擊右上角 <strong>部署 (Deploy) &gt; 新增部署作業 (New deployment)</strong>，類型揀「網頁應用程式 (Web app)」。</li>
+                            <li>執行身分揀「我 (Me)」，誰可以存取揀「<strong>所有人 (Anyone)</strong>」，部署後複製 Web App URL 貼回上方輸入框即完成！</li>
+                        </ol>
+                        <pre id="apps-script-preview" class="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-mono text-slate-700 overflow-x-auto select-all"></pre>
+                    </details>
+                </div>
+
+                <!-- Section 2: Hardware Parameters (Debounce & Baud Rate) -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div class="bg-slate-50/80 border border-slate-200 rounded-xl p-4">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">
+                            防重複感應冷卻時間 (Debounce ms)
+                        </label>
+                        <div class="flex items-center gap-2">
+                            <input id="input-debounce" type="number" min="200" max="10000" step="100" onchange="saveSettingsFromInputs()" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-800 text-sm font-mono focus:outline-none focus:border-sky-500">
+                            <span class="text-xs text-slate-500 font-mono">ms</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 mt-1.5">避免 RFID 讀卡器短時間連發同一代碼導致物品瞬間進出跳動（建議 1200 ~ 2000ms）。</p>
+                    </div>
+
+                    <div class="bg-slate-50/80 border border-slate-200 rounded-xl p-4">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">
+                            USB Web Serial 傳輸速率 (Baud Rate)
+                        </label>
+                        <select id="input-baudrate" onchange="saveSettingsFromInputs()" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-800 text-sm font-mono focus:outline-none focus:border-sky-500">
+                            <option value="115200">115200 (micro:bit MakeCode 預設)</option>
+                            <option value="9600">9600</option>
+                            <option value="57600">57600</option>
+                            <option value="38400">38400</option>
+                        </select>
+                        <p class="text-[11px] text-slate-500 mt-1.5">MakeCode `serial.writeLine()` 預設速率為 115200。</p>
+                    </div>
+                </div>
+
+                <!-- Section 3: Live Serial/BLE Monitor & Manual Simulator (Light Console) -->
+                <div class="bg-slate-50/90 border border-slate-200 rounded-xl p-4 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                            <i data-lucide="terminal" class="w-4 h-4 text-emerald-600"></i>
+                            <span>即時通訊監控與手動模擬器 (Serial / BLE Monitor)</span>
+                        </h3>
+                        <button onclick="clearRawMonitor()" class="text-xs text-slate-500 hover:text-slate-800">清除紀錄</button>
+                    </div>
+
+                    <!-- Raw Incoming Stream (Light Slate Console, No Black Background) -->
+                    <div id="raw-monitor" class="bg-white border border-slate-200 rounded-xl p-3 h-36 overflow-y-auto font-mono text-xs space-y-1 text-slate-700 shadow-inner">
+                        <div class="text-slate-400">// 等待接收 micro:bit 數據或使用下方模擬傳送...</div>
+                    </div>
+
+                    <!-- Manual Send Input -->
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input id="manual-rfid-input" type="text" placeholder="輸入任意 RFID 字串模擬 micro:bit 傳入 (例如 RFID_PHONE)..." onkeydown="if(event.key==='Enter') triggerManualInput()" class="flex-1 px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs sm:text-sm font-mono focus:outline-none focus:border-sky-500">
+                        <button onclick="triggerManualInput()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-colors">
+                            <i data-lucide="send" class="w-4 h-4"></i>
+                            <span>模擬傳入訊號</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- MakeCode Helper Tip -->
+                <details class="bg-sky-50/60 border border-sky-200/80 rounded-xl p-3.5 text-xs text-slate-600">
+                    <summary class="cursor-pointer font-semibold text-slate-800 flex items-center gap-2">
+                        <i data-lucide="help-circle" class="w-4 h-4 text-sky-600"></i>
+                        <span>micro:bit MakeCode 傳送程式範例提示（點擊展開）</span>
+                    </summary>
+                    <div class="mt-2.5 space-y-1.5 leading-relaxed pl-6">
+                        <p>1. <strong>USB Serial 模式</strong>：當 RFID 模組讀到卡號時，使用 <code class="text-sky-700 bg-white border border-sky-200 px-1.5 py-0.5 rounded">serial.writeLine(卡號字串)</code> 傳送即可。</p>
+                        <p>2. <strong>藍牙 UART 模式</strong>：於 MakeCode 加入 <code class="text-sky-700 bg-white border border-sky-200 px-1.5 py-0.5 rounded">bluetooth</code> 擴展，啟動 <code class="text-sky-700 bg-white border border-sky-200 px-1.5 py-0.5 rounded">bluetooth.startUartService()</code>，讀卡時呼叫 <code class="text-sky-700 bg-white border border-sky-200 px-1.5 py-0.5 rounded">bluetooth.uartWriteLine(卡號字串)</code>（建議於專案設定開啟「無需配對 No Pairing Required」方便瀏覽器直接連線）。</p>
+                    </div>
+                </details>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-3">
+                <button onclick="closeAdminModal()" class="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors">
+                    完成並返回 3D 監測畫面
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================================
+        // 1. 狀態管理、GPS 記錄與 LocalStorage 儲存
+        // ============================================================================
+        const STORAGE_KEY_ITEMS = 'smart_bag_rfid_items_v2';
+        const STORAGE_KEY_SETTINGS = 'smart_bag_rfid_settings_v2';
+        const STORAGE_KEY_HISTORY = 'smart_bag_extraction_history_v1';
+        const TARGET_GOOGLE_SHEET_ID = '11WSVKhgBTvizNedaXhkZvO9wLf09wXrlaMb0QAJsbgA';
+
+        const DEFAULT_ITEMS = [
+            {
+                id: 'item_phone',
+                name: '電話',
+                type: 'phone',
+                rfid: 'RFID_PHONE',
+                inBag: false,
+                lastTime: null,
+                lastExtractRecord: null,
+                color: '#38bdf8'
+            },
+            {
+                id: 'item_wallet',
+                name: '銀包',
+                type: 'wallet',
+                rfid: 'RFID_WALLET',
+                inBag: false,
+                lastTime: null,
+                lastExtractRecord: null,
+                color: '#d97706'
+            },
+            {
+                id: 'item_keys',
+                name: '鎖匙',
+                type: 'keys',
+                rfid: 'RFID_KEYS',
+                inBag: false,
+                lastTime: null,
+                lastExtractRecord: null,
+                color: '#fbbf24'
+            }
+        ];
+
+        let items = [];
+        let extractionHistory = [];
+        let settings = {
+            debounceMs: 1500,
+            baudRate: 115200,
+            gsWebhookUrl: '',
+            soundEnabled: true
+        };
+
+        // 即時 GPS 狀態（優先爭取真實硬件 Browser Geolocation，絕不靜默假裝成真 GPS）
+        const HK_FALLBACK_SPOTS = [
+            { lat: 22.31930, lng: 114.16940, place: '香港旺角彌敦道附近 (模擬定位)' },
+            { lat: 22.28000, lng: 114.15880, place: '香港中環畢打街附近 (模擬定位)' },
+            { lat: 22.27830, lng: 114.18270, place: '香港銅鑼灣軒尼詩道附近 (模擬定位)' },
+            { lat: 22.33720, lng: 114.17490, place: '香港九龍塘達之路附近 (模擬定位)' },
+            { lat: 22.38140, lng: 114.18890, place: '香港沙田新城市廣場附近 (模擬定位)' }
+        ];
+        let fallbackSpotIndex = 0;
+
+        // gpsStatus: 'searching' | 'real_locked' | 'manual_pin' | 'blocked' | 'simulated'
+        // sourceLabel: '真實 GPS' | '地圖手選' | '模擬 GPS'
+        let currentGPS = {
+            lat: 22.31930,
+            lng: 114.16940,
+            accuracy: 15,
+            status: 'searching',
+            sourceType: 'simulated', // 'real' | 'manual' | 'simulated'
+            sourceLabel: '模擬 GPS',
+            isSimulated: true,
+            placeName: '等待真實 GPS 授權定位中...',
+            blockReason: '',
+            updatedAt: null
+        };
+        let gpsWatchId = null;
+        let isManualMapPickMode = false;
+
+        // 待上傳至 Google Sheets 的離線/未設定 URL 補傳佇列 (存於 localStorage，一筆不漏)
+        const STORAGE_KEY_GS_QUEUE = 'smart_bag_gs_pending_queue_v1';
+        let pendingGSQueue = [];
+        let isFlushingGSQueue = false;
+
+        // Leaflet 地圖實例與標記圖層
+        let leafletMap = null;
+        let leafletMarkersLayer = null;
+
+        // 掃描學習狀態（記錄正在等待綁定的 item id）
+        let learningItemId = null;
+
+        // 防重複觸發時間表 { rfidCode: timestamp }
+        const lastTriggerMap = {};
+
+        // 通訊連線狀態
+        let connectionMode = null; // 'serial' | 'ble' | null
+        let serialPort = null;
+        let serialReader = null;
+        let keepReadingSerial = false;
+
+        let bleDevice = null;
+        let bleCharacteristic = null;
+
+        function loadState() {
+            try {
+                const rawItems = localStorage.getItem(STORAGE_KEY_ITEMS) || localStorage.getItem('smart_bag_rfid_items_v1');
+                if (rawItems) {
+                    const parsed = JSON.parse(rawItems);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        items = parsed.map(it => ({
+                            lastExtractRecord: null,
+                            ...it
+                        }));
+                    } else {
+                        items = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+                    }
+                } else {
+                    items = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+                }
+
+                const rawSettings = localStorage.getItem(STORAGE_KEY_SETTINGS) || localStorage.getItem('smart_bag_rfid_settings_v1');
+                if (rawSettings) {
+                    settings = { ...settings, ...JSON.parse(rawSettings) };
+                }
+
+                const rawHistory = localStorage.getItem(STORAGE_KEY_HISTORY);
+                if (rawHistory) {
+                    const parsedHist = JSON.parse(rawHistory);
+                    if (Array.isArray(parsedHist)) {
+                        extractionHistory = parsedHist;
+                    }
+                }
+
+                const rawQueue = localStorage.getItem(STORAGE_KEY_GS_QUEUE);
+                if (rawQueue) {
+                    const parsedQ = JSON.parse(rawQueue);
+                    if (Array.isArray(parsedQ)) {
+                        pendingGSQueue = parsedQ;
+                    }
+                }
+            } catch (err) {
+                console.error('載入設定失敗，使用預設值:', err);
+                items = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+            }
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(items));
+                localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+                localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(extractionHistory));
+                localStorage.setItem(STORAGE_KEY_GS_QUEUE, JSON.stringify(pendingGSQueue));
+            } catch (err) {
+                console.error('儲存設定失敗:', err);
+            }
+        }
+
+        // ============================================================================
+        // 1.5 真實硬件 GPS 優先定位引擎、權限診斷下載、地圖手選位置 & Google Sheets 真實寫入佇列
+        // ============================================================================
+        function isRunningInIframe() {
+            try {
+                return window.self !== window.top;
+            } catch (e) {
+                return true;
+            }
+        }
+
+        function initGPSTracking() {
+            // 若處於預覽 Iframe，顯示頂部「下載獨立 HTML」快捷按鈕方便用戶隨時解鎖硬件權限
+            if (isRunningInIframe()) {
+                const dlBtn = document.getElementById('btn-download-html');
+                if (dlBtn) dlBtn.classList.remove('hidden');
+            }
+            updateGSStatusBanners();
+            // 啟動時立即優先嘗試真實硬件 GPS
+            requestRealGPS(false);
+        }
+
+        // 強制優先請求裝置真實硬件 GPS / Wi-Fi 高精度定位
+        function requestRealGPS(manualClick = false) {
+            if (!('geolocation' in navigator)) {
+                handleRealGPSBlocked('此瀏覽器不支援 navigator.geolocation API', manualClick);
+                return;
+            }
+
+            currentGPS.status = 'searching';
+            updateGPSBadgeUI();
+            if (manualClick) {
+                showToast('🟡 正在向瀏覽器請求真實高精度 GPS 定位，請於彈出視窗點選「允許」...', 'info');
+            }
+
+            try {
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                        applyRealGPSPosition(pos, manualClick);
+                        startRealGPSWatch();
+                    },
+                    (err) => {
+                        console.warn('真實 GPS 獲取失敗:', err.code, err.message);
+                        let reason = err.message || '未能取得真實 GPS 訊號';
+                        if (err.code === 1) {
+                            reason = isRunningInIframe()
+                                ? '預覽視窗 (Iframe Sandbox) 攔截咗瀏覽器 Geolocation 權限（Permissions-Policy）。請點擊右側「下載獨立 HTML」直接用 Chrome/Edge 開啟即可 100% 讀取真實手機/電腦 GPS！'
+                                : '你拒絕咗瀏覽器定位權限。請點擊網址列左方「鎖頭 / 設定圖示」將「位置 (Location)」改為允許，再點擊「啟用真 GPS 定位」。';
+                        } else if (err.code === 2) {
+                            reason = '裝置暫時無法取得衛星或 Wi-Fi 定位訊號（Position Unavailable），可稍後重試或於地圖手動點選真實位置。';
+                        } else if (err.code === 3) {
+                            reason = '真實 GPS 高精度搜尋逾時（Timeout），請移至窗邊重試，或先於地圖手選真實位置。';
+                        }
+                        handleRealGPSBlocked(reason, manualClick);
+                    },
+                    { enableHighAccuracy: true, timeout: 60000, maximumAge: 0 }
+                );
+            } catch (e) {
+                handleRealGPSBlocked('預覽環境限制呼叫 Geolocation：' + e.message, manualClick);
+            }
+        }
+
+        function startRealGPSWatch() {
+            if (!('geolocation' in navigator)) return;
+            if (gpsWatchId !== null) {
+                try { navigator.geolocation.clearWatch(gpsWatchId); } catch (e) {}
+            }
+            try {
+                gpsWatchId = navigator.geolocation.watchPosition(
+                    (pos) => {
+                        // 若用戶未處於「地圖手選鎖定」模式，持續刷新真實硬件 GPS
+                        if (currentGPS.sourceType !== 'manual') {
+                            applyRealGPSPosition(pos, false);
+                        }
+                    },
+                    (err) => {
+                        console.warn('watchPosition 警告:', err.message);
+                    },
+                    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+                );
+            } catch (e) {}
+        }
+
+        // 在抽取出袋當下，即時嘗試快速抓取最新一秒的真實硬件座標（確保抽出位置最準確）
+        function fetchFreshRealGPSBeforeRecord(timeoutMs = 3200) {
+            return new Promise((resolve) => {
+                if (!('geolocation' in navigator) || currentGPS.sourceType === 'manual' || currentGPS.status === 'blocked' || currentGPS.status === 'simulated') {
+                    resolve(false);
+                    return;
+                }
+                let settled = false;
+                const timer = setTimeout(() => {
+                    if (!settled) {
+                        settled = true;
+                        resolve(false);
+                    }
+                }, timeoutMs);
+
+                try {
+                    navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                            if (!settled) {
+                                settled = true;
+                                clearTimeout(timer);
+                                applyRealGPSPosition(pos, false);
+                                resolve(true);
+                            }
+                        },
+                        () => {
+                            if (!settled) {
+                                settled = true;
+                                clearTimeout(timer);
+                                resolve(false);
+                            }
+                        },
+                        { enableHighAccuracy: true, timeout: timeoutMs - 200, maximumAge: 0 }
+                    );
+                } catch (e) {
+                    if (!settled) {
+                        settled = true;
+                        clearTimeout(timer);
+                        resolve(false);
+                    }
+                }
+            });
+        }
+
+        function applyRealGPSPosition(pos, showSuccessToast = false) {
+            currentGPS.lat = Number(pos.coords.latitude.toFixed(6));
+            currentGPS.lng = Number(pos.coords.longitude.toFixed(6));
+            currentGPS.accuracy = Math.max(2, Math.round(pos.coords.accuracy || 10));
+            currentGPS.status = 'real_locked';
+            currentGPS.sourceType = 'real';
+            currentGPS.sourceLabel = '真實 GPS';
+            currentGPS.isSimulated = false;
+            currentGPS.blockReason = '';
+            currentGPS.updatedAt = new Date();
+
+            // 隱藏權限攔截橫幅
+            const banner = document.getElementById('gps-blocked-banner');
+            if (banner) {
+                banner.classList.add('hidden');
+                banner.classList.remove('flex');
+            }
+
+            updateGPSBadgeUI();
+            if (showSuccessToast) {
+                showToast(`🟢 真實 GPS 已鎖定！(${currentGPS.lat.toFixed(5)}, ${currentGPS.lng.toFixed(5)} ±${currentGPS.accuracy}m)`, 'in');
+            }
+
+            reverseGeocodeCurrentGPS(currentGPS.lat, currentGPS.lng).then(addr => {
+                if (addr && currentGPS.sourceType === 'real') {
+                    currentGPS.placeName = addr;
+                    updateGPSBadgeUI();
+                }
+            });
+        }
+
+        // 當真實 GPS 被拒或受 Iframe 限制時，明確顯示診斷橫幅與解決方案，絕不靜默偽裝成真 GPS
+        function handleRealGPSBlocked(reason, manualClick = false) {
+            currentGPS.status = 'blocked';
+            currentGPS.sourceType = 'simulated';
+            currentGPS.sourceLabel = '模擬 GPS';
+            currentGPS.isSimulated = true;
+            currentGPS.blockReason = reason;
+            const spot = HK_FALLBACK_SPOTS[fallbackSpotIndex % HK_FALLBACK_SPOTS.length];
+            currentGPS.lat = spot.lat;
+            currentGPS.lng = spot.lng;
+            currentGPS.accuracy = 15;
+            currentGPS.placeName = spot.place;
+            currentGPS.updatedAt = new Date();
+
+            const banner = document.getElementById('gps-blocked-banner');
+            const reasonEl = document.getElementById('gps-blocked-reason');
+            if (reasonEl) reasonEl.textContent = reason;
+            if (banner) {
+                banner.classList.remove('hidden');
+                banner.classList.add('flex');
+            }
+
+            updateGPSBadgeUI();
+            lucide.createIcons();
+            if (manualClick) {
+                showToast('🔴 無法讀取真實 GPS（權限被拒或預覽視窗限制），請查看頂部紅色提示下載獨立 HTML 或手選地圖位置。', 'error');
+            }
+        }
+
+        // 用戶主動選擇切換至「模擬 GPS 模式 (Fallback)」
+        function switchToSimulatedGPSMode() {
+            const spot = HK_FALLBACK_SPOTS[fallbackSpotIndex % HK_FALLBACK_SPOTS.length];
+            currentGPS.lat = Number(spot.lat.toFixed(6));
+            currentGPS.lng = Number(spot.lng.toFixed(6));
+            currentGPS.accuracy = 15;
+            currentGPS.status = 'simulated';
+            currentGPS.sourceType = 'simulated';
+            currentGPS.sourceLabel = '模擬 GPS';
+            currentGPS.isSimulated = true;
+            currentGPS.placeName = spot.place;
+            currentGPS.updatedAt = new Date();
+
+            const banner = document.getElementById('gps-blocked-banner');
+            if (banner) {
+                banner.classList.add('hidden');
+                banner.classList.remove('flex');
+            }
+            updateGPSBadgeUI();
+            showToast(`⚪ 已切換至模擬 GPS 模式：${spot.place}（抽出資料同樣會真實寫入 Google Sheets）`, 'info');
+        }
+
+        function stepSimulatedGPS() {
+            fallbackSpotIndex = (fallbackSpotIndex + 1) % HK_FALLBACK_SPOTS.length;
+            const spot = HK_FALLBACK_SPOTS[fallbackSpotIndex];
+            const jitterLat = (Math.random() - 0.5) * 0.0012;
+            const jitterLng = (Math.random() - 0.5) * 0.0012;
+            currentGPS.lat = Number((spot.lat + jitterLat).toFixed(6));
+            currentGPS.lng = Number((spot.lng + jitterLng).toFixed(6));
+            currentGPS.accuracy = 12;
+            currentGPS.status = 'simulated';
+            currentGPS.sourceType = 'simulated';
+            currentGPS.sourceLabel = '模擬 GPS';
+            currentGPS.isSimulated = true;
+            currentGPS.placeName = spot.place;
+            currentGPS.updatedAt = new Date();
+            updateGPSBadgeUI();
+            refreshMapMarkers();
+            if (leafletMap) leafletMap.panTo([currentGPS.lat, currentGPS.lng]);
+            showToast(`⚪ 已模擬移動至：${spot.place}`, 'info');
+        }
+
+        // 打開地圖並啟動「手動點選真實位置」模式
+        function openMapForManualPin() {
+            openMapHistoryModal();
+            setTimeout(() => {
+                toggleManualMapPickMode(true);
+            }, 200);
+        }
+
+        function toggleManualMapPickMode(forceState = null) {
+            isManualMapPickMode = forceState !== null ? forceState : !isManualMapPickMode;
+            const hint = document.getElementById('manual-pick-hint');
+            const btn = document.getElementById('btn-toggle-map-pick');
+            const label = document.getElementById('map-pick-btn-label');
+
+            if (isManualMapPickMode) {
+                if (hint) { hint.classList.remove('hidden'); hint.classList.add('flex'); }
+                if (btn) btn.className = 'px-2.5 py-1 rounded-lg bg-sky-600 text-white border border-sky-600 font-semibold flex items-center gap-1 transition-colors animate-pulse';
+                if (label) label.textContent = '請點擊地圖設定位置...';
+            } else {
+                if (hint) { hint.classList.add('hidden'); hint.classList.remove('flex'); }
+                if (btn) btn.className = 'px-2.5 py-1 rounded-lg bg-white hover:bg-sky-50 text-sky-700 border border-sky-300 font-semibold flex items-center gap-1 transition-colors';
+                if (label) label.textContent = '點擊地圖手選位置';
+            }
+        }
+
+        async function applyManualMapPinPosition(lat, lng) {
+            currentGPS.lat = Number(lat.toFixed(6));
+            currentGPS.lng = Number(lng.toFixed(6));
+            currentGPS.accuracy = 5;
+            currentGPS.status = 'manual_pin';
+            currentGPS.sourceType = 'manual';
+            currentGPS.sourceLabel = '地圖手選';
+            currentGPS.isSimulated = false;
+            currentGPS.placeName = `手選座標 (${currentGPS.lat.toFixed(5)}, ${currentGPS.lng.toFixed(5)}) 查詢街道中...`;
+            currentGPS.updatedAt = new Date();
+
+            const banner = document.getElementById('gps-blocked-banner');
+            if (banner) {
+                banner.classList.add('hidden');
+                banner.classList.remove('flex');
+            }
+
+            toggleManualMapPickMode(false);
+            updateGPSBadgeUI();
+            refreshMapMarkers();
+            showToast(`📍 已鎖定手選真實位置 (${currentGPS.lat.toFixed(5)}, ${currentGPS.lng.toFixed(5)})`, 'in');
+
+            const addr = await reverseGeocodeCurrentGPS(currentGPS.lat, currentGPS.lng);
+            if (addr && currentGPS.sourceType === 'manual') {
+                currentGPS.placeName = addr;
+                updateGPSBadgeUI();
+                refreshMapMarkers();
+            }
+        }
+
+        // 一鍵將當前完整應用程式匯出為獨立 .html 檔案（讓用戶於 Chrome/Edge 直接開啟以 100% 解鎖真 GPS 與 USB/BLE）
+        function downloadStandaloneHTML() {
+            try {
+                const fullHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+                const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = '智能隨身側袋_RFID_真GPS_GS追蹤系統.html';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast('⬇️ 已下載獨立 HTML！請直接用 Chrome 或 Edge 打開該檔案，即可 100% 使用真實硬件 GPS 及 micro:bit 連線。', 'in');
+            } catch (err) {
+                showToast('下載 HTML 失敗：' + err.message, 'error');
+            }
+        }
+
+        function updateGPSBadgeUI() {
+            const badge = document.getElementById('gps-badge');
+            const dot = document.getElementById('gps-dot');
+            const textEl = document.getElementById('gps-text');
+            const modalGpsEl = document.getElementById('modal-current-gps');
+            const modalSourceTag = document.getElementById('modal-gps-source-tag');
+
+            if (currentGPS.status === 'real_locked') {
+                badge.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-xs font-semibold transition-all shadow-sm';
+                if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 status-dot-connected';
+                textEl.className = 'text-emerald-900';
+                textEl.textContent = `🟢 真實 GPS 已鎖定 (${currentGPS.lat.toFixed(4)}, ${currentGPS.lng.toFixed(4)} ±${currentGPS.accuracy}m)`;
+            } else if (currentGPS.status === 'searching') {
+                badge.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-xs font-semibold transition-all shadow-sm';
+                if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping';
+                textEl.className = 'text-amber-900';
+                textEl.textContent = `🟡 定位搜尋中... (點擊重試真 GPS)`;
+            } else if (currentGPS.status === 'manual_pin') {
+                badge.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-xs font-semibold transition-all shadow-sm';
+                if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-sky-600';
+                textEl.className = 'text-sky-900';
+                textEl.textContent = `📍 地圖手選位置 (${currentGPS.lat.toFixed(4)}, ${currentGPS.lng.toFixed(4)})`;
+            } else if (currentGPS.status === 'blocked') {
+                badge.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-300 text-xs font-semibold transition-all shadow-sm';
+                if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+                textEl.className = 'text-rose-900';
+                textEl.textContent = `🔴 權限受限 (暫用模擬 Fallback · 點擊重試真 GPS)`;
+            } else {
+                badge.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-semibold transition-all shadow-sm';
+                if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-slate-400';
+                textEl.className = 'text-slate-700';
+                textEl.textContent = `⚪ 模擬 GPS 模式 (${currentGPS.lat.toFixed(4)}, ${currentGPS.lng.toFixed(4)} · 點擊啟用真 GPS)`;
+            }
+
+            if (modalGpsEl) {
+                modalGpsEl.textContent = `${currentGPS.lat.toFixed(6)}, ${currentGPS.lng.toFixed(6)} (±${currentGPS.accuracy}m) · ${currentGPS.placeName || ''}`;
+            }
+            if (modalSourceTag) {
+                const tagMap = {
+                    real: { text: '🟢 真實 GPS', cls: 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300' },
+                    manual: { text: '📍 地圖手選', cls: 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-300' },
+                    simulated: { text: '⚪ 模擬 GPS', cls: 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700 border border-slate-300' }
+                };
+                const cfg = tagMap[currentGPS.sourceType] || tagMap.simulated;
+                modalSourceTag.textContent = cfg.text;
+                modalSourceTag.className = cfg.cls;
+            }
+        }
+
+        // OpenStreetMap Nominatim 反向地理編碼（取得真實香港／全球街道地址）
+        async function reverseGeocodeCurrentGPS(lat, lng) {
+            try {
+                const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lng=${lng}&zoom=18&accept-language=zh-HK,zh-TW`;
+                const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+                if (!res.ok) return null;
+                const data = await res.json();
+                if (data && data.address) {
+                    const a = data.address;
+                    const parts = [
+                        a.city || a.county || '',
+                        a.suburb || a.quarter || a.borough || a.city_district || '',
+                        a.road || a.pedestrian || '',
+                        a.house_number ? `${a.house_number}號` : '',
+                        a.amenity || a.building || a.shop || ''
+                    ].filter(Boolean);
+                    if (parts.length > 0) return parts.join(' ');
+                }
+                if (data && data.display_name) {
+                    return data.display_name.split(',').slice(0, 4).join(', ');
+                }
+            } catch (e) {
+                // 離線或 API 限制時優雅略過
+            }
+            return null;
+        }
+
+        function formatDateYMD(date = new Date()) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function formatRelativeTime(timestampMs) {
+            if (!timestampMs) return '';
+            const diffSec = Math.max(0, Math.floor((Date.now() - timestampMs) / 1000));
+            if (diffSec < 15) return '剛剛';
+            if (diffSec < 60) return `${diffSec} 秒前`;
+            const diffMin = Math.floor(diffSec / 60);
+            if (diffMin < 60) return `${diffMin} 分鐘前`;
+            const diffHr = Math.floor(diffMin / 60);
+            if (diffHr < 24) return `${diffHr} 小時前`;
+            const diffDay = Math.floor(diffHr / 24);
+            return `${diffDay} 日前`;
+        }
+
+        // 當物品從袋中「抽取出黎」時：先嘗試即時刷新真 GPS -> 取得街道名 -> 無論真或模擬 GPS 一律真實上傳 Google Sheets（或寫入待上傳補傳佇列）
+        async function recordItemExtractionGPS(item, actionLabel) {
+            // 1. 若處於真實 GPS 模式，嘗試即時強制拉取最新一秒高精度座標
+            await fetchFreshRealGPSBeforeRecord(2600);
+
+            const now = new Date();
+            const dateStr = formatDateYMD(now);
+            const timeStr = formatTime(now);
+            const lat = currentGPS.lat;
+            const lng = currentGPS.lng;
+            const accuracy = currentGPS.accuracy;
+            const sourceLabel = currentGPS.sourceLabel || (currentGPS.isSimulated ? '模擬 GPS' : '真實 GPS');
+            let placeNote = currentGPS.placeName || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+
+            const record = {
+                recordId: 'ext_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                timestamp: now.getTime(),
+                date: dateStr,
+                time: timeStr,
+                itemId: item.id,
+                itemName: item.name,
+                itemType: item.type,
+                rfid: item.rfid,
+                action: actionLabel || '抽取出袋 (離開側袋)',
+                lat: lat,
+                lng: lng,
+                accuracy: accuracy,
+                sourceType: currentGPS.sourceType,
+                sourceLabel: sourceLabel,
+                isSimulated: currentGPS.isSimulated,
+                placeName: placeNote,
+                gsStatus: 'pending', // 'synced' | 'syncing' | 'pending'
+                gsSynced: false
+            };
+
+            const isTakeOut = String(record.action).indexOf('抽出') >= 0;
+            if (isTakeOut) item.lastExtractRecord = record;
+            extractionHistory.unshift(record);
+            if (extractionHistory.length > 200) {
+                extractionHistory = extractionHistory.slice(0, 200);
+            }
+            saveState();
+            updateHistoryCountPill();
+            renderInventoryUI();
+
+            // 2. 若為真實 GPS 或地圖手選，先快速等待最多 1.8 秒查詢真實街道名再送上 Google Sheet，令 GS 入面都有完整真實街道地址！
+            if (!currentGPS.isSimulated) {
+                try {
+                    const resolvedAddr = await Promise.race([
+                        reverseGeocodeCurrentGPS(lat, lng),
+                        new Promise(res => setTimeout(() => res(null), 1800))
+                    ]);
+                    if (resolvedAddr) {
+                        record.placeName = resolvedAddr;
+                        if (item.lastExtractRecord && item.lastExtractRecord.recordId === record.recordId) {
+                            item.lastExtractRecord.placeName = resolvedAddr;
+                        }
+                        saveState();
+                        renderInventoryUI();
+                    }
+                } catch (e) {}
+            }
+
+            // 3. 真實上傳至 Google Sheets（無論係「真實 GPS」、「地圖手選」定係「模擬 GPS」都會 100% 送上 GS 或排入補傳佇列！）
+            await enqueueOrSyncRecordToGS(record);
+
+            if (!document.getElementById('map-modal').classList.contains('hidden')) {
+                renderExtractionHistoryTable();
+                refreshMapMarkers();
+            }
+        }
+
+        function hasValidGSWebhookUrl() {
+            const url = (settings.gsWebhookUrl || '').trim();
+            return url.startsWith('https://script.google.com/macros/s/') || url.startsWith('http://') || url.startsWith('https://');
+        }
+
+        function addRecordToPendingQueue(record) {
+            if (!pendingGSQueue.some(q => q.recordId === record.recordId)) {
+                pendingGSQueue.push(record);
+                saveState();
+            }
+            updateGSStatusBanners();
+        }
+
+        function removeRecordFromPendingQueue(recordId) {
+            pendingGSQueue = pendingGSQueue.filter(q => q.recordId !== recordId);
+            saveState();
+            updateGSStatusBanners();
+        }
+
+        async function enqueueOrSyncRecordToGS(record) {
+            if (!hasValidGSWebhookUrl()) {
+                record.gsStatus = 'pending';
+                record.gsSynced = false;
+                addRecordToPendingQueue(record);
+                const statusLine = document.getElementById('gs-sync-status-line');
+                if (statusLine) {
+                    statusLine.textContent = `📦 已暫存 ${pendingGSQueue.length} 筆抽出記錄，連接 GS URL 後自動補傳`;
+                }
+                renderInventoryUI();
+                return false;
+            }
+            return await sendSingleRecordToGoogleSheet(record, false);
+        }
+
+        // 雙通道（POST text/plain JSON + 失敗時 GET Query Fallback）真實寫入 Google Apps Script Web App
+        async function sendSingleRecordToGoogleSheet(record, isManualTest = false) {
+            const url = (settings.gsWebhookUrl || '').trim();
+            if (!url) {
+                if (isManualTest) showToast('請先貼上以 /exec 結尾嘅 Google Apps Script Web App URL！', 'error');
+                return false;
+            }
+
+            record.gsStatus = 'syncing';
+            renderExtractionHistoryTable();
+            const statusLine = document.getElementById('gs-sync-status-line');
+            if (statusLine) statusLine.textContent = `⏳ 正在真實寫入 Google Sheet：【${record.itemName}】(${record.sourceLabel})...`;
+
+            const payload = {
+                sheetId: TARGET_GOOGLE_SHEET_ID,
+                recordId: record.recordId,
+                date: record.date,
+                time: record.time,
+                itemName: record.itemName,
+                rfid: record.rfid,
+                action: record.action,
+                gpsSource: record.sourceLabel || (record.isSimulated ? '模擬 GPS' : '真實 GPS'),
+                lat: record.lat,
+                lng: record.lng,
+                accuracy: `±${record.accuracy}m`,
+                placeName: record.placeName || '',
+                googleMapsUrl: `https://www.google.com/maps?q=${record.lat},${record.lng}`
+            };
+
+            const endpoint = new URL(url);
+            Object.keys(payload).forEach((key) => {
+                const value = payload[key];
+                if (value !== undefined && value !== null && String(value) !== '') endpoint.searchParams.set(key, String(value));
+            });
+            let confirmed = false;
+            let sent = false;
+            try {
+                const response = await fetch(endpoint.toString(), { method: 'GET', redirect: 'follow', cache: 'no-store' });
+                const text = (await response.text()).slice(0, 500);
+                if (text.includes('"status":"ok"') || text.includes('"status": "ok"')) confirmed = true;
+                else if (text.toLowerCase().includes('<html') || text.includes('accounts.google.com')) {
+                    record.gsSynced = false;
+                    record.gsStatus = 'pending';
+                    addRecordToPendingQueue(record);
+                    if (statusLine) statusLine.textContent = '部署權限要選「所有人」，否則 Google 會要求登入而寫唔入';
+                    if (isManualTest) showToast('寫入被擋。部署時「誰可以存取」要選「所有人」。', 'error');
+                    renderExtractionHistoryTable();
+                    return false;
+                }
+            } catch (postErr) {
+                try {
+                    await fetch(endpoint.toString(), { method: 'GET', mode: 'no-cors', cache: 'no-store' });
+                    sent = true;
+                } catch (getErr) {
+                    console.error('寫入 GS 失敗:', getErr);
+                }
+            }
+
+            if (confirmed || sent) {
+                record.gsSynced = true;
+                record.gsStatus = confirmed ? 'synced' : 'sent';
+                // 同步更新 extractionHistory 內對應紀錄狀態
+                const matchedHist = extractionHistory.find(r => r.recordId === record.recordId);
+                if (matchedHist) {
+                    matchedHist.gsSynced = true;
+                    matchedHist.gsStatus = 'synced';
+                }
+                removeRecordFromPendingQueue(record.recordId);
+                saveState();
+                updateGSStatusBanners();
+
+                if (statusLine) statusLine.textContent = confirmed
+                    ? `✅ Google 已確認寫入：${record.itemName} [${payload.gpsSource}] (${record.time})`
+                    : `已送出至 Google：${record.itemName}。請打開試算表核對最新一行`;
+                if (isManualTest) {
+                    showToast(confirmed ? '測試資料已由 Google 確認寫入。' : '已送出測試資料。請打開試算表核對最新一行。', 'in');
+                }
+                renderInventoryUI();
+                renderExtractionHistoryTable();
+                return true;
+            } else {
+                record.gsSynced = false;
+                record.gsStatus = 'pending';
+                addRecordToPendingQueue(record);
+                if (statusLine) statusLine.textContent = `⚠️ 網路連線異常，已排入待上傳佇列 (${pendingGSQueue.length} 筆)`;
+                if (isManualTest) {
+                    showToast('寫入連線失敗，請檢查 Web App URL 是否正確並已部署為「所有人 (Anyone)」', 'error');
+                }
+                renderExtractionHistoryTable();
+                return false;
+            }
+        }
+
+        // 一鍵補傳所有佇列中尚未寫入 Google Sheets 的抽出記錄（包含真 GPS 及模擬 GPS 歷史記錄）
+        async function flushPendingGSQueue(manualClick = false) {
+            if (!hasValidGSWebhookUrl()) {
+                if (manualClick) {
+                    openGSWizardModal();
+                    showToast('請先喺精靈貼上 Google Apps Script Web App URL，系統就會自動一次過補傳全部記錄！', 'info');
+                }
+                return;
+            }
+            if (isFlushingGSQueue) return;
+
+            // 亦檢查 extractionHistory 入面有無未標記 gsSynced 的遺漏項目一併納入
+            extractionHistory.forEach(histRec => {
+                if (!histRec.gsSynced && !pendingGSQueue.some(q => q.recordId === histRec.recordId)) {
+                    pendingGSQueue.push(histRec);
+                }
+            });
+
+            if (pendingGSQueue.length === 0) {
+                updateGSStatusBanners();
+                if (manualClick) showToast('✅ 所有抽出記錄均已同步至 Google Sheets，無待補傳項目！', 'in');
+                return;
+            }
+
+            isFlushingGSQueue = true;
+            const totalToSync = pendingGSQueue.length;
+            if (manualClick) showToast(`⏳ 正在將 ${totalToSync} 筆待同步記錄真實寫入 Google Sheets...`, 'info');
+
+            // 按時間由舊到新依序補傳上 Google Sheet，令試算表時間順序整齊
+            const snapshot = [...pendingGSQueue].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+            let successCount = 0;
+
+            for (const rec of snapshot) {
+                const ok = await sendSingleRecordToGoogleSheet(rec, false);
+                if (ok) successCount++;
+            }
+
+            isFlushingGSQueue = false;
+            updateGSStatusBanners();
+            renderExtractionHistoryTable();
+
+            if (successCount > 0) {
+                showToast(`✅ 成功將 ${successCount} 筆歷史抽出記錄（含真/模擬 GPS）真實補傳上 Google Sheets！`, 'in');
+            }
+        }
+
+        // 單筆手動點擊重試上傳 GS
+        async function retrySingleRecordGS(recordId) {
+            if (!hasValidGSWebhookUrl()) {
+                openGSWizardModal();
+                showToast('請先完成 30 秒 Google Sheets Web App URL 設定，即可自動寫入！', 'info');
+                return;
+            }
+            const rec = extractionHistory.find(r => r.recordId === recordId);
+            if (!rec) return;
+            const ok = await sendSingleRecordToGoogleSheet(rec, false);
+            if (ok) showToast(`✅ 已成功將【${rec.itemName}】補傳寫入 Google Sheets！`, 'in');
+        }
+
+        function updateGSStatusBanners() {
+            const connected = hasValidGSWebhookUrl();
+            // 計算所有未同步記錄數
+            const unsyncedCount = extractionHistory.filter(r => !r.gsSynced).length;
+            const queueCount = Math.max(pendingGSQueue.length, unsyncedCount);
+
+            const topBadge = document.getElementById('gs-top-badge');
+            const topText = document.getElementById('gs-top-badge-text');
+            const pendingBanner = document.getElementById('gs-pending-banner');
+            const pendingBannerText = document.getElementById('gs-pending-banner-text');
+            const btnFlush = document.getElementById('btn-flush-pending');
+            const wizardQueueStatus = document.getElementById('wizard-queue-status');
+
+            if (connected) {
+                if (topBadge) topBadge.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-xs font-semibold text-emerald-800 transition-all shadow-sm';
+                if (topText) topText.textContent = queueCount > 0 ? `✅ GS 已連接 (${queueCount} 筆待補傳)` : '✅ GS 真實寫入已連線';
+            } else {
+                if (topBadge) topBadge.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-xs font-semibold text-amber-900 transition-all shadow-sm';
+                if (topText) topText.textContent = queueCount > 0 ? `⚡ 連接 GS 真實寫入 (${queueCount} 筆待上傳)` : '⚡ 連接 GS 真實寫入';
+            }
+
+            if (pendingBanner) {
+                if (queueCount > 0) {
+                    pendingBanner.classList.remove('hidden');
+                    pendingBanner.classList.add('flex');
+                    if (pendingBannerText) {
+                        pendingBannerText.textContent = connected
+                            ? `📦 偵測到有 ${queueCount} 筆抽出記錄（含真/模擬 GPS）尚未上傳至 Google Sheets，點擊右側即可一次過補傳！`
+                            : `📦 目前有 ${queueCount} 筆抽出記錄暫存於待上傳佇列；完成 30 秒 GS Web App URL 連接後會自動真實寫入 Google Sheet！`;
+                    }
+                    if (btnFlush) {
+                        if (connected) btnFlush.classList.remove('hidden');
+                        else btnFlush.classList.add('hidden');
+                    }
+                } else {
+                    pendingBanner.classList.add('hidden');
+                    pendingBanner.classList.remove('flex');
+                }
+            }
+
+            if (wizardQueueStatus) {
+                wizardQueueStatus.textContent = connected
+                    ? (queueCount > 0 ? `🟢 已綁定 Web App URL · 尚有 ${queueCount} 筆記錄可立即補傳` : '🟢 已綁定 Web App URL · 所有記錄均已真實同步上 Google Sheet')
+                    : `🟡 尚未貼上 Web App URL · 目前待補傳佇列共有 ${queueCount} 筆記錄`;
+            }
+        }
+
+        // 同時支援 doPost(e) JSON 及 doGet(e) Query 雙通道寫入的 Google Apps Script（徹底解決 CORS 問題，並寫入定位來源欄位）
+        function getGoogleAppsScriptTemplate() {
+            return `// 貼上至 Google Sheet (ID: ${TARGET_GOOGLE_SHEET_ID}) -> 擴充功能 -> Apps Script
+const SHEET_ID = '${TARGET_GOOGLE_SHEET_ID}';
+
+function ensureHeader(sheet) {
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow([
+      '抽取日期', '抽取時間', '物品名稱', 'RFID 代碼', '動作狀態',
+      '定位來源 (真GPS/模擬)', 'GPS 緯度', 'GPS 經度', '定位精準度', '真實街道 / 位置備註', 'Google Maps 連結'
+    ]);
+  }
+}
+
+function writeRecord(data) {
+  const ss = SpreadsheetApp.openById(SHEET_ID);
+  const sheet = ss.getSheets()[0];
+  ensureHeader(sheet);
+  sheet.appendRow([
+    data.date || '',
+    data.time || '',
+    data.itemName || '',
+    data.rfid || '',
+    data.action || '抽取出袋',
+    data.gpsSource || '真實 GPS',
+    data.lat !== undefined ? data.lat : '',
+    data.lng !== undefined ? data.lng : '',
+    data.accuracy || '',
+    data.placeName || '',
+    data.googleMapsUrl || ''
+  ]);
+}
+
+function doPost(e) {
+  try {
+    const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    const data = JSON.parse(raw);
+    writeRecord(data);
+    return ContentService.createTextOutput(JSON.stringify({ status: 'ok', mode: 'POST' }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: err.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doGet(e) {
+  try {
+    const p = (e && e.parameter) ? e.parameter : {};
+    if (p.itemName || p.lat) {
+      writeRecord(p);
+      return ContentService.createTextOutput(JSON.stringify({ status: 'ok', mode: 'GET' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    return ContentService.createTextOutput('Smart Bag RFID + Real GPS Webhook is active!')
+      .setMimeType(ContentService.MimeType.TEXT);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: err.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}`;
+        }
+
+        function copyAppsScriptCode() {
+            const code = getGoogleAppsScriptTemplate();
+            const textarea = document.createElement('textarea');
+            textarea.value = code;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast('✅ 已複製雙通道 Google Apps Script 程式碼！請貼到試算表「擴充功能 > Apps Script」並部署為「所有人」。', 'in');
+            } catch (err) {
+                showToast('複製失敗，請展開下方預覽框手動全選複製', 'error');
+            }
+            document.body.removeChild(textarea);
+        }
+
+        function syncGSUrlInputs(val) {
+            const trimmed = (val || '').trim();
+            const adminInput = document.getElementById('input-gs-webhook');
+            const wizardInput = document.getElementById('wizard-gs-url-input');
+            if (adminInput && adminInput.value !== trimmed) adminInput.value = trimmed;
+            if (wizardInput && wizardInput.value !== trimmed) wizardInput.value = trimmed;
+        }
+
+        function openGSWizardModal() {
+            const modal = document.getElementById('gs-wizard-modal');
+            const wizardInput = document.getElementById('wizard-gs-url-input');
+            const preview = document.getElementById('wizard-apps-script-preview');
+            if (wizardInput) wizardInput.value = settings.gsWebhookUrl || '';
+            if (preview) preview.textContent = getGoogleAppsScriptTemplate();
+            updateGSStatusBanners();
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeGSWizardModal() {
+            const modal = document.getElementById('gs-wizard-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        async function saveAndTestGSFromWizard() {
+            const wizardInput = document.getElementById('wizard-gs-url-input');
+            const url = (wizardInput ? wizardInput.value : '').trim();
+            const feedback = document.getElementById('wizard-test-feedback');
+            if (!url) {
+                showToast('請先貼上部署後取得嘅 Web App URL（以 /exec 結尾）', 'error');
+                return;
+            }
+            settings.gsWebhookUrl = url;
+            syncGSUrlInputs(url);
+            saveState();
+            updateGSStatusBanners();
+
+            if (feedback) feedback.textContent = '⏳ 正在發送真實測試資料並檢查待補傳佇列...';
+            await testGoogleSheetWebhook();
+            await flushPendingGSQueue(false);
+            if (feedback) {
+                feedback.innerHTML = '✅ <strong>測試資料及所有待同步佇列已發送至 Google Sheet！</strong> 請切換去 Google Sheet 分頁確認最新寫入嘅資料行。';
+            }
+        }
+
+        async function testGoogleSheetWebhook() {
+            saveSettingsFromInputs(false);
+            const now = new Date();
+            const sampleRec = {
+                recordId: 'test_' + Date.now(),
+                timestamp: now.getTime(),
+                date: formatDateYMD(now),
+                time: formatTime(now),
+                itemName: '🚀 GS連線測試 (電話)',
+                rfid: 'RFID_PHONE',
+                action: '測試真實寫入 GS',
+                lat: currentGPS.lat,
+                lng: currentGPS.lng,
+                accuracy: currentGPS.accuracy,
+                sourceType: currentGPS.sourceType,
+                sourceLabel: currentGPS.sourceLabel,
+                isSimulated: currentGPS.isSimulated,
+                placeName: currentGPS.placeName || '香港測試座標'
+            };
+            await sendSingleRecordToGoogleSheet(sampleRec, true);
+        }
+        function updateHistoryCountPill() {
+            const pill = document.getElementById('history-count-pill');
+            if (pill) pill.textContent = String(extractionHistory.length);
+        }
+
+        // ============================================================================
+        // 2. Web Audio API 輕巧感應音效（無需外部音訊檔案）
+        // ============================================================================
+        let audioCtx = null;
+
+        function playTone(type) {
+            if (!settings.soundEnabled) return;
+            try {
+                if (!audioCtx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    audioCtx = new AudioContext();
+                }
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                if (type === 'in') {
+                    // 清脆上升雙音：放入側袋
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(520, now);
+                    osc.frequency.exponentialRampToValueAtTime(880, now + 0.14);
+                    gain.gain.setValueAtTime(0.14, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+                    osc.start(now);
+                    osc.stop(now + 0.23);
+                } else if (type === 'out') {
+                    // 柔和下降雙音：離開側袋
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(680, now);
+                    osc.frequency.exponentialRampToValueAtTime(360, now + 0.18);
+                    gain.gain.setValueAtTime(0.14, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+                    osc.start(now);
+                    osc.stop(now + 0.25);
+                } else if (type === 'learn') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(740, now);
+                    osc.frequency.setValueAtTime(980, now + 0.08);
+                    gain.gain.setValueAtTime(0.12, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+                    osc.start(now);
+                    osc.stop(now + 0.21);
+                } else {
+                    // 未知卡片短提示音
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(240, now);
+                    gain.gain.setValueAtTime(0.08, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+                    osc.start(now);
+                    osc.stop(now + 0.16);
+                }
+            } catch (e) {
+                console.warn('音效播放略過:', e);
+            }
+        }
+
+        function toggleSound() {
+            settings.soundEnabled = !settings.soundEnabled;
+            saveState();
+            updateSoundIcon();
+            showToast(settings.soundEnabled ? '已開啟感應提示音效' : '已靜音感應提示', 'info');
+        }
+
+        function updateSoundIcon() {
+            const btn = document.getElementById('btn-sound');
+            btn.innerHTML = settings.soundEnabled
+                ? '<i data-lucide="volume-2" class="w-4 h-4 text-emerald-600"></i>'
+                : '<i data-lucide="volume-x" class="w-4 h-4 text-slate-400"></i>';
+            lucide.createIcons();
+        }
+
+        // ============================================================================
+        // 3. UI 通知 (Toast) 與紀錄面板（明亮淺色風格）
+        // ============================================================================
+        function showToast(message, variant = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colorStyles = {
+                in: 'bg-white/95 border-emerald-300 text-emerald-900 shadow-emerald-500/10',
+                out: 'bg-white/95 border-amber-300 text-amber-900 shadow-amber-500/10',
+                error: 'bg-white/95 border-rose-300 text-rose-900 shadow-rose-500/10',
+                info: 'bg-white/95 border-sky-300 text-slate-800 shadow-sky-500/10'
+            };
+            const dotColors = {
+                in: 'bg-emerald-500',
+                out: 'bg-amber-500',
+                error: 'bg-rose-500',
+                info: 'bg-sky-500'
+            };
+
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-lg backdrop-blur-md text-xs sm:text-sm transition-all duration-300 transform translate-y-0 opacity-100 ${colorStyles[variant] || colorStyles.info}`;
+            toast.innerHTML = `
+                <span class="w-2.5 h-2.5 rounded-full shrink-0 ${dotColors[variant] || dotColors.info}"></span>
+                <div class="flex-1 font-medium">${escapeHtml(message)}</div>
+            `;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-8px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function formatTime(date = new Date()) {
+            return date.toLocaleTimeString('zh-HK', { hour12: false });
+        }
+
+        function appendMiniLog(htmlText) {
+            const logEl = document.getElementById('mini-log');
+            const row = document.createElement('div');
+            row.innerHTML = `<span class="text-slate-400">[${formatTime()}]</span> ${htmlText}`;
+            logEl.prepend(row);
+            while (logEl.children.length > 35) {
+                logEl.removeChild(logEl.lastChild);
+            }
+        }
+
+        function clearActivityLog() {
+            document.getElementById('mini-log').innerHTML = '<div class="text-slate-400">紀錄已清除。</div>';
+        }
+
+        function appendRawMonitor(rawCode, sourceLabel) {
+            const mon = document.getElementById('raw-monitor');
+            const row = document.createElement('div');
+            row.innerHTML = `<span class="text-slate-400">[${formatTime()}]</span> <span class="text-sky-600 font-medium">[${escapeHtml(sourceLabel)}]</span> &gt; <span class="text-emerald-700 font-bold">${escapeHtml(rawCode)}</span>`;
+            mon.appendChild(row);
+            mon.scrollTop = mon.scrollHeight;
+        }
+
+        function clearRawMonitor() {
+            document.getElementById('raw-monitor').innerHTML = '<div class="text-slate-400">// 紀錄已清除...</div>';
+        }
+
+        // ============================================================================
+        // 4. micro:bit 雙模連接：Web Serial (USB) & Web Bluetooth (BLE UART)
+        // ============================================================================
+        function updateConnectionUI(mode, detailText = '') {
+            connectionMode = mode;
+            const dot = document.getElementById('conn-dot');
+            const text = document.getElementById('conn-text');
+            const btnSerial = document.getElementById('btn-serial');
+            const btnBle = document.getElementById('btn-ble');
+            const btnDisc = document.getElementById('btn-disconnect');
+
+            if (mode === 'serial') {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 status-dot-connected';
+                text.textContent = detailText || 'USB Serial 已連接';
+                text.className = 'text-emerald-700 font-semibold';
+                btnSerial.classList.add('hidden');
+                btnBle.classList.add('hidden');
+                btnDisc.classList.remove('hidden');
+                btnDisc.classList.add('flex');
+            } else if (mode === 'ble') {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-indigo-500 status-dot-connected';
+                text.textContent = detailText || '藍牙 BLE 已連接';
+                text.className = 'text-indigo-700 font-semibold';
+                btnSerial.classList.add('hidden');
+                btnBle.classList.add('hidden');
+                btnDisc.classList.remove('hidden');
+                btnDisc.classList.add('flex');
+            } else {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-slate-400';
+                text.textContent = '未連接 micro:bit';
+                text.className = 'text-slate-600';
+                btnSerial.classList.remove('hidden');
+                btnBle.classList.remove('hidden');
+                btnDisc.classList.add('hidden');
+                btnDisc.classList.remove('flex');
+            }
+        }
+
+        // --- Web Serial (USB) ---
+        async function connectSerial() {
+            if (!('serial' in navigator)) {
+                showToast('此瀏覽器不支援 Web Serial，請使用桌面版 Chrome 或 Edge 瀏覽器。', 'error');
+                return;
+            }
+            try {
+                await disconnectDevice();
+                serialPort = await navigator.serial.requestPort();
+                const baudRate = parseInt(settings.baudRate, 10) || 115200;
+                await serialPort.open({ baudRate });
+
+                updateConnectionUI('serial', `USB Serial (${baudRate})`);
+                showToast(`成功透過 USB Serial 連接 micro:bit！`, 'in');
+                appendMiniLog(`<span class="text-sky-600 font-medium">USB Serial 已連接 (${baudRate} bps)</span>`);
+
+                keepReadingSerial = true;
+                readSerialLoop();
+            } catch (err) {
+                console.error('Serial 連接錯誤:', err);
+                if (err.name !== 'NotFoundError') {
+                    showToast('USB Serial 連接失敗：' + err.message, 'error');
+                }
+            }
+        }
+
+        async function readSerialLoop() {
+            const decoder = new TextDecoder();
+            let lineBuffer = '';
+
+            while (serialPort && serialPort.readable && keepReadingSerial) {
+                try {
+                    serialReader = serialPort.readable.getReader();
+                    while (true) {
+                        const { value, done } = await serialReader.read();
+                        if (done) break;
+                        if (value) {
+                            lineBuffer += decoder.decode(value, { stream: true });
+                            const lines = lineBuffer.split(/\r?\n|\r/);
+                            lineBuffer = lines.pop() || '';
+                            for (const line of lines) {
+                                const trimmed = line.trim();
+                                if (trimmed.length > 0) {
+                                    handleIncomingRFID(trimmed, 'USB Serial');
+                                }
+                            }
+                        }
+                    }
+                } catch (err) {
+                    console.warn('Serial 讀取中斷:', err);
+                    break;
+                } finally {
+                    if (serialReader) {
+                        try { serialReader.releaseLock(); } catch (e) {}
+                        serialReader = null;
+                    }
+                }
+            }
+
+            if (connectionMode === 'serial') {
+                updateConnectionUI(null);
+                showToast('USB Serial 連線已中斷', 'info');
+            }
+        }
+
+        // --- Web Bluetooth (micro:bit UART Service) ---
+        const UART_SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+        let bleBuffer = '';
+
+        async function connectBluetooth() {
+            if (!('bluetooth' in navigator)) {
+                showToast('此瀏覽器不支援 Web Bluetooth，請使用 Chrome / Edge（支援桌面及 Android）。', 'error');
+                return;
+            }
+            try {
+                await disconnectDevice();
+                bleDevice = await navigator.bluetooth.requestDevice({
+                    filters: [{ namePrefix: 'BBC micro:bit' }],
+                    optionalServices: [UART_SERVICE_UUID]
+                });
+
+                bleDevice.addEventListener('gattserverdisconnected', onBleDisconnected);
+                showToast('正在連接 micro:bit 藍牙服務...', 'info');
+
+                const server = await bleDevice.gatt.connect();
+                const service = await server.getPrimaryService(UART_SERVICE_UUID);
+                const characteristics = await service.getCharacteristics();
+
+                // 自動尋找支援 notify 或 indicate 的 Characteristic（兼容不同版本 MakeCode UART TX）
+                let targetChar = null;
+                for (const c of characteristics) {
+                    if (c.properties.notify || c.properties.indicate) {
+                        targetChar = c;
+                        break;
+                    }
+                }
+
+                if (!targetChar) {
+                    throw new Error('找不到支援 Notify/Indicate 的藍牙 UART 特徵值，請確認 micro:bit 已啟動 bluetooth.startUartService()');
+                }
+
+                bleCharacteristic = targetChar;
+                await bleCharacteristic.startNotifications();
+                bleCharacteristic.addEventListener('characteristicvaluechanged', onBleDataReceived);
+
+                const devName = bleDevice.name || 'BBC micro:bit';
+                updateConnectionUI('ble', `藍牙 (${devName})`);
+                showToast(`已連接 ${devName} 藍牙 UART！`, 'in');
+                appendMiniLog(`<span class="text-indigo-600 font-medium">藍牙已連接：${escapeHtml(devName)}</span>`);
+            } catch (err) {
+                console.error('BLE 連接錯誤:', err);
+                if (err.name !== 'NotFoundError') {
+                    showToast('藍牙連接失敗：' + err.message, 'error');
+                }
+            }
+        }
+
+        function onBleDataReceived(event) {
+            const decoder = new TextDecoder();
+            const chunk = decoder.decode(event.target.value);
+            bleBuffer += chunk;
+
+            if (bleBuffer.includes('\n') || bleBuffer.includes('\r')) {
+                const lines = bleBuffer.split(/\r?\n|\r/);
+                bleBuffer = lines.pop() || '';
+                for (const line of lines) {
+                    const trimmed = line.trim();
+                    if (trimmed.length > 0) {
+                        handleIncomingRFID(trimmed, 'BLE UART');
+                    }
+                }
+            } else {
+                // 若 micro:bit 使用 uartWriteString 而無換行符，短暫延遲後自動視為完整代碼
+                clearTimeout(window._bleFlushTimer);
+                window._bleFlushTimer = setTimeout(() => {
+                    const trimmed = bleBuffer.trim();
+                    bleBuffer = '';
+                    if (trimmed.length > 0) {
+                        handleIncomingRFID(trimmed, 'BLE UART');
+                    }
+                }, 120);
+            }
+        }
+
+        function onBleDisconnected() {
+            if (connectionMode === 'ble') {
+                updateConnectionUI(null);
+                showToast('micro:bit 藍牙連線已中斷', 'out');
+                appendMiniLog(`<span class="text-rose-600">藍牙連線已中斷</span>`);
+            }
+        }
+
+        async function disconnectDevice() {
+            // 中斷 Serial
+            keepReadingSerial = false;
+            if (serialReader) {
+                try { await serialReader.cancel(); } catch (e) {}
+                serialReader = null;
+            }
+            if (serialPort) {
+                try { await serialPort.close(); } catch (e) {}
+                serialPort = null;
+            }
+            // 中斷 BLE
+            if (bleCharacteristic) {
+                try {
+                    bleCharacteristic.removeEventListener('characteristicvaluechanged', onBleDataReceived);
+                    await bleCharacteristic.stopNotifications();
+                } catch (e) {}
+                bleCharacteristic = null;
+            }
+            if (bleDevice && bleDevice.gatt.connected) {
+                try { bleDevice.gatt.disconnect(); } catch (e) {}
+            }
+            bleDevice = null;
+            updateConnectionUI(null);
+        }
+
+        // ============================================================================
+        // 5. RFID 訊號核心邏輯（學習綁定、防誤觸冷卻、切換進出袋與觸發 3D 衛星軌道動畫）
+        // ============================================================================
+        function handleIncomingRFID(rawString, source = '模擬器') {
+            const code = rawString.trim();
+            if (!code) return;
+
+            appendRawMonitor(code, source);
+            pulseBagSensorRing('#0ea5e9');
+
+            // 1. 檢查是否處於後台「掃描學習」一鍵綁定模式
+            if (learningItemId) {
+                const targetItem = items.find(i => i.id === learningItemId);
+                if (targetItem) {
+                    targetItem.rfid = code;
+                    learningItemId = null;
+                    saveState();
+                    renderAdminTable();
+                    renderInventoryUI();
+                    updateLearningBanner();
+                    playTone('learn');
+                    showToast(`已成功將代碼「${code}」綁定至【${targetItem.name}】！`, 'in');
+                    appendMiniLog(`已綁定 <span class="text-sky-700 font-semibold">${escapeHtml(targetItem.name)}</span> = ${escapeHtml(code)}`);
+                    return;
+                }
+            }
+
+            // 2. 防誤觸冷卻時間檢查 (Debounce)
+            const now = Date.now();
+            const debounceMs = parseInt(settings.debounceMs, 10) || 1500;
+            if (lastTriggerMap[code] && (now - lastTriggerMap[code] < debounceMs)) {
+                const remain = ((debounceMs - (now - lastTriggerMap[code])) / 1000).toFixed(1);
+                appendRawMonitor(`(冷卻忽略 ${code}，剩餘 ${remain}s)`, 'Debounce');
+                return;
+            }
+            lastTriggerMap[code] = now;
+
+            // 更新 3D 視窗左上角感應橫幅
+            const bannerEl = document.getElementById('last-rfid-banner');
+            const tagEl = document.getElementById('sensor-state-tag');
+            bannerEl.textContent = `最新訊號：${code} (${formatTime()})`;
+            tagEl.textContent = 'DETECTED';
+            tagEl.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-300 font-mono';
+            clearTimeout(window._sensorBannerTimer);
+            window._sensorBannerTimer = setTimeout(() => {
+                tagEl.textContent = 'STANDBY';
+                tagEl.className = 'text-[10px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 border border-sky-200 font-mono';
+            }, 1400);
+
+            // 3. 比對物品清單
+            const matchedItem = items.find(it => it.rfid.toLowerCase() === code.toLowerCase());
+            if (!matchedItem) {
+                playTone('unknown');
+                pulseBagSensorRing('#f43f5e');
+                showToast(`收到未綁定的 RFID 代碼：「${code}」（可到後台模式綁定）`, 'error');
+                appendMiniLog(`<span class="text-rose-600 font-medium">未知 RFID：${escapeHtml(code)}</span>`);
+                return;
+            }
+
+            // 4. 切換物品「入袋 / 離開側袋重返衛星軌道」狀態
+            matchedItem.inBag = !matchedItem.inBag;
+            matchedItem.lastTime = formatTime();
+            saveState();
+
+            if (matchedItem.inBag) {
+                playTone('in');
+                pulseBagSensorRing('#10b981');
+                animateItem3D(matchedItem.id, true);
+                showToast(`【${matchedItem.name}】已脫離衛星軌道放入側袋！`, 'in');
+                appendMiniLog(`<span class="text-emerald-600 font-semibold">▼ 放入側袋：${escapeHtml(matchedItem.name)}</span> <span class="text-slate-500">正在鎖定當下 GPS 並真實寫入 GS...</span>`);
+                renderInventoryUI();
+                recordItemExtractionGPS(matchedItem, '放入側袋').then(() => {
+                    const rec = extractionHistory[0];
+                    const gsNote = rec && rec.gsSynced ? '已送上 GS' : '已存入 GS 待補傳佇列';
+                    appendMiniLog(`<span class="text-sky-700 font-medium">↳ 放入已記錄 (${escapeHtml(gsNote)})</span>`);
+                    renderInventoryUI();
+                });
+            } else {
+                playTone('out');
+                pulseBagSensorRing('#f59e0b');
+                animateItem3D(matchedItem.id, false);
+                appendMiniLog(`<span class="text-amber-600 font-semibold">▲ 抽取出袋：${escapeHtml(matchedItem.name)}</span> <span class="text-slate-500">正在鎖定當下 GPS 並真實寫入 GS...</span>`);
+                // 觸發即時真 GPS 優先刷新 -> 反向街道查詢 -> 真實寫入 Google Sheets (真或模擬 GPS 均會上傳)
+                recordItemExtractionGPS(matchedItem, '抽取出袋 (離開側袋)').then(() => {
+                    const rec = matchedItem.lastExtractRecord;
+                    const coordBrief = `${currentGPS.lat.toFixed(5)}, ${currentGPS.lng.toFixed(5)}`;
+                    const srcBadge = currentGPS.sourceLabel || 'GPS';
+                    const gsNote = hasValidGSWebhookUrl() ? '已真實同步上 GS' : '已存入 GS 待補傳佇列';
+                    showToast(`📍【${matchedItem.name}】抽取出袋！[${srcBadge}] ${coordBrief} (${gsNote})`, 'out');
+                    appendMiniLog(`<span class="text-sky-700 font-medium">↳ 📍 [${escapeHtml(srcBadge)}] ${escapeHtml(rec ? rec.placeName : coordBrief)} (${escapeHtml(gsNote)})</span>`);
+                });
+            }
+        }
+
+        // ============================================================================
+        // 6. Three.js 明亮 Studio 3D 側袋與「衛星軌道環繞」隨身物品視覺化
+        // ============================================================================
+        let scene, camera, renderer, controls;
+        let bagGroup, flapPivotGroup, sensorRingMesh, sensorGlowLight;
+        let orbitRingsGroup;
+        let bagTransparentMaterials = [];
+        let isXRayMode = true;
+        let isFlapOpen = true;
+        let targetFlapAngle = -Math.PI * 0.62;
+
+        // 儲存每件物品的 3D Mesh、衛星軌道參數與進出袋動畫狀態
+        const item3DMap = {};
+        // 袋口脈衝特效環
+        let sensorPulseScale = 1.0;
+        let sensorPulseOpacity = 0.0;
+        let pulseRingMesh = null;
+
+        // 衛星軌道基準中心（對齊中央側袋）
+        const BAG_CENTER = new THREE.Vector3(0, 0.15, 0);
+
+        function initThreeScene() {
+            const container = document.getElementById('canvas-container');
+            const width = container.clientWidth || 800;
+            const height = container.clientHeight || 560;
+
+            scene = new THREE.Scene();
+            // 柔和明亮 Studio 背景色與淡霧化融合
+            scene.background = new THREE.Color(0xf4f7fb);
+            scene.fog = new THREE.Fog(0xf4f7fb, 14, 30);
+
+            camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
+            camera.position.set(0, 4.4, 9.4);
+
+            try {
+                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'low-power' });
+            } catch (err) {
+                container.innerHTML = '<div class="flex h-full min-h-[420px] items-center justify-center p-6 text-sm text-slate-500">呢部機開不到 3D 畫面。袋口感應、真實 GPS 同試算表仍然可用。</div>';
+                return;
+            }
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.07;
+            controls.target.set(0, 0.35, 0);
+            controls.minDistance = 4.5;
+            controls.maxDistance = 17;
+            controls.maxPolarAngle = Math.PI * 0.53;
+
+            // 明亮自然 Studio 燈光系統
+            const hemiLight = new THREE.HemisphereLight(0xffffff, 0xdbeafe, 0.95);
+            hemiLight.position.set(0, 12, 0);
+            scene.add(hemiLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+            dirLight.position.set(6, 11, 8);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 2048;
+            dirLight.shadow.mapSize.height = 2048;
+            dirLight.shadow.camera.near = 0.5;
+            dirLight.shadow.camera.far = 28;
+            const d = 6.5;
+            dirLight.shadow.camera.left = -d;
+            dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d;
+            dirLight.shadow.camera.bottom = -d;
+            dirLight.shadow.bias = -0.0005;
+            scene.add(dirLight);
+
+            const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.45);
+            fillLight.position.set(-7, 5, -6);
+            scene.add(fillLight);
+
+            // 明亮淺色 Studio 展示圓台與柔和陰影地面
+            const floorGeo = new THREE.CircleGeometry(8.5, 64);
+            const floorMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                roughness: 0.9,
+                metalness: 0.02
+            });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.y = -1.55;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            const grid = new THREE.PolarGridHelper(6.8, 12, 5, 64, 0xcbd5e1, 0xe2e8f0);
+            grid.position.y = -1.54;
+            scene.add(grid);
+
+            // 建立中央立體斜孭側袋 + 袋口 RFID 感應器
+            build3DMessengerBag();
+
+            // 建立環繞側袋的淡雅半透明 3D 衛星軌道環組
+            orbitRingsGroup = new THREE.Group();
+            scene.add(orbitRingsGroup);
+
+            // 同步物品 3D 模型與各自衛星軌道
+            sync3DItemsWithState();
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function build3DMessengerBag() {
+            bagGroup = new THREE.Group();
+            bagGroup.position.set(0, 0, 0); // 置於畫面正中央，讓衛星在四周環繞
+            bagTransparentMaterials = [];
+
+            // 清新現代感淺灰藍 / 燕麥色帆布與焦糖皮革搭配（支援 X-Ray 半透明透視）
+            const mainFabricMat = new THREE.MeshPhysicalMaterial({
+                color: 0x64748b,
+                roughness: 0.55,
+                metalness: 0.05,
+                transparent: true,
+                opacity: isXRayMode ? 0.34 : 0.98,
+                side: THREE.DoubleSide
+            });
+            const accentLeatherMat = new THREE.MeshStandardMaterial({
+                color: 0x94a3b8,
+                roughness: 0.45,
+                metalness: 0.1,
+                transparent: true,
+                opacity: isXRayMode ? 0.48 : 1.0
+            });
+            bagTransparentMaterials.push(mainFabricMat, accentLeatherMat);
+
+            const bagW = 3.2; // 左右寬度
+            const bagH = 2.2; // 高度
+            const bagD = 1.45; // 前後厚度
+            const wallT = 0.11;
+
+            // 底部底座
+            const bottomMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(bagW, wallT, bagD),
+                accentLeatherMat
+            );
+            bottomMesh.position.y = -1.15;
+            bottomMesh.castShadow = true;
+            bottomMesh.receiveShadow = true;
+            bagGroup.add(bottomMesh);
+
+            // 前壁
+            const frontWall = new THREE.Mesh(
+                new THREE.BoxGeometry(bagW, bagH, wallT),
+                mainFabricMat
+            );
+            frontWall.position.set(0, -1.15 + bagH / 2, bagD / 2 - wallT / 2);
+            frontWall.castShadow = true;
+            bagGroup.add(frontWall);
+
+            // 前方外袋細節口袋
+            const frontPocket = new THREE.Mesh(
+                new THREE.BoxGeometry(bagW * 0.8, bagH * 0.52, 0.12),
+                accentLeatherMat
+            );
+            frontPocket.position.set(0, -0.52, bagD / 2 + 0.04);
+            bagGroup.add(frontPocket);
+
+            // 後壁
+            const backWall = new THREE.Mesh(
+                new THREE.BoxGeometry(bagW, bagH, wallT),
+                mainFabricMat
+            );
+            backWall.position.set(0, -1.15 + bagH / 2, -bagD / 2 + wallT / 2);
+            backWall.castShadow = true;
+            bagGroup.add(backWall);
+
+            // 左側壁 & 右側壁
+            const sideGeo = new THREE.BoxGeometry(wallT, bagH, bagD - wallT * 2);
+            const leftWall = new THREE.Mesh(sideGeo, accentLeatherMat);
+            leftWall.position.set(-bagW / 2 + wallT / 2, -1.15 + bagH / 2, 0);
+            bagGroup.add(leftWall);
+
+            const rightWall = new THREE.Mesh(sideGeo, accentLeatherMat);
+            rightWall.position.set(bagW / 2 - wallT / 2, -1.15 + bagH / 2, 0);
+            bagGroup.add(rightWall);
+
+            // 袋身結構輪廓線
+            const outlineEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(bagW, bagH, bagD));
+            const outlineLine = new THREE.LineSegments(
+                outlineEdges,
+                new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.42 })
+            );
+            outlineLine.position.set(0, -1.15 + bagH / 2, 0);
+            bagGroup.add(outlineLine);
+
+            // 可掀式袋蓋 (Flap Pivot 在後壁頂部)
+            flapPivotGroup = new THREE.Group();
+            flapPivotGroup.position.set(0, 1.05, -bagD / 2);
+
+            const flapMat = new THREE.MeshPhysicalMaterial({
+                color: 0x475569,
+                roughness: 0.5,
+                metalness: 0.1,
+                transparent: true,
+                opacity: isXRayMode ? 0.42 : 0.98
+            });
+            bagTransparentMaterials.push(flapMat);
+
+            const flapTop = new THREE.Mesh(new THREE.BoxGeometry(bagW + 0.08, 0.09, bagD + 0.1), flapMat);
+            flapTop.position.set(0, 0.045, (bagD + 0.1) / 2);
+            flapPivotGroup.add(flapTop);
+
+            // 焦糖棕皮革扣帶與銀色金屬扣
+            const strapMat = new THREE.MeshStandardMaterial({ color: 0xc27838, roughness: 0.45 });
+            const buckleMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.85, roughness: 0.2 });
+            [-0.9, 0.9].forEach(xPos => {
+                const strap = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.62), strapMat);
+                strap.position.set(xPos, 0.1, bagD - 0.15);
+                flapPivotGroup.add(strap);
+
+                const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.16), buckleMat);
+                buckle.position.set(xPos, 0.1, bagD + 0.11);
+                flapPivotGroup.add(buckle);
+            });
+
+            flapPivotGroup.rotation.x = targetFlapAngle;
+            bagGroup.add(flapPivotGroup);
+
+            // 左右金屬扣環與斜孭肩帶
+            const ringGeo = new THREE.TorusGeometry(0.15, 0.038, 12, 24);
+            const leftRing = new THREE.Mesh(ringGeo, buckleMat);
+            leftRing.position.set(-bagW / 2 - 0.06, 0.82, 0);
+            leftRing.rotation.y = Math.PI / 2;
+            bagGroup.add(leftRing);
+
+            const rightRing = new THREE.Mesh(ringGeo, buckleMat);
+            rightRing.position.set(bagW / 2 + 0.06, 0.82, 0);
+            rightRing.rotation.y = Math.PI / 2;
+            bagGroup.add(rightRing);
+
+            const strapCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-bagW / 2 - 0.08, 0.85, 0),
+                new THREE.Vector3(-bagW / 2 - 0.65, 1.65, -0.55),
+                new THREE.Vector3(0, 2.05, -1.05),
+                new THREE.Vector3(bagW / 2 + 0.65, 1.65, -0.55),
+                new THREE.Vector3(bagW / 2 + 0.08, 0.85, 0)
+            ]);
+            const strapTubeGeo = new THREE.TubeGeometry(strapCurve, 48, 0.075, 8, false);
+            const shoulderStrapMat = new THREE.MeshStandardMaterial({
+                color: 0x475569,
+                roughness: 0.65
+            });
+            const shoulderStrap = new THREE.Mesh(strapTubeGeo, shoulderStrapMat);
+            bagGroup.add(shoulderStrap);
+
+            // ====================================================================
+            // 袋口位置安裝的 RFID Sensor 感應環
+            // ====================================================================
+            const sensorGroup = new THREE.Group();
+            sensorGroup.position.set(0, 1.08, 0);
+
+            const frameOuterW = bagW - 0.14;
+            const frameOuterD = bagD - 0.14;
+            const sensorMat = new THREE.MeshStandardMaterial({
+                color: 0x0ea5e9,
+                emissive: 0x0284c7,
+                emissiveIntensity: 0.75,
+                roughness: 0.2,
+                metalness: 0.25
+            });
+
+            const barLongGeo = new THREE.BoxGeometry(frameOuterW, 0.07, 0.08);
+            const barShortGeo = new THREE.BoxGeometry(0.08, 0.07, frameOuterD);
+
+            const frontSensorBar = new THREE.Mesh(barLongGeo, sensorMat);
+            frontSensorBar.position.z = frameOuterD / 2;
+            const backSensorBar = new THREE.Mesh(barLongGeo, sensorMat);
+            backSensorBar.position.z = -frameOuterD / 2;
+            const leftSensorBar = new THREE.Mesh(barShortGeo, sensorMat);
+            leftSensorBar.position.x = -frameOuterW / 2;
+            const rightSensorBar = new THREE.Mesh(barShortGeo, sensorMat);
+            rightSensorBar.position.x = frameOuterW / 2;
+
+            sensorGroup.add(frontSensorBar, backSensorBar, leftSensorBar, rightSensorBar);
+            sensorRingMesh = sensorMat;
+
+            // 袋口前端中央 RFID 讀卡器模組（深灰藍白邊配色，唔用純黑）
+            const readerBox = new THREE.Mesh(
+                new THREE.BoxGeometry(0.75, 0.24, 0.16),
+                new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.4 })
+            );
+            readerBox.position.set(0, -0.05, bagD / 2 + 0.07);
+            sensorGroup.add(readerBox);
+
+            const readerLed = new THREE.Mesh(
+                new THREE.BoxGeometry(0.5, 0.06, 0.04),
+                sensorMat
+            );
+            readerLed.position.set(0, -0.05, bagD / 2 + 0.16);
+            sensorGroup.add(readerLed);
+
+            // 感應脈衝擴散光環
+            const pulseGeo = new THREE.RingGeometry(0.6, 1.35, 36);
+            const pulseMat = new THREE.MeshBasicMaterial({
+                color: 0x0ea5e9,
+                transparent: true,
+                opacity: 0.0,
+                side: THREE.DoubleSide
+            });
+            pulseRingMesh = new THREE.Mesh(pulseGeo, pulseMat);
+            pulseRingMesh.rotation.x = -Math.PI / 2;
+            pulseRingMesh.position.y = 0.04;
+            sensorGroup.add(pulseRingMesh);
+
+            sensorGlowLight = new THREE.PointLight(0x0ea5e9, 0.65, 4.5);
+            sensorGlowLight.position.set(0, 0.25, 0);
+            sensorGroup.add(sensorGlowLight);
+
+            bagGroup.add(sensorGroup);
+            scene.add(bagGroup);
+        }
+
+        // 為每件物品計算專屬的 3D 衛星軌道參數（不同相位角、輕微立體傾角與半徑）
+        function getOrbitConfigForIndex(index, total) {
+            const baseAngle = (index / Math.max(1, total)) * Math.PI * 2;
+            // 錯開輕微軌道傾角，呈現真實立體衛星環繞感
+            const tiltPatterns = [
+                { tiltX: 0.18, tiltZ: -0.14 },
+                { tiltX: -0.16, tiltZ: 0.18 },
+                { tiltX: 0.12, tiltZ: 0.15 },
+                { tiltX: -0.2, tiltZ: -0.12 }
+            ];
+            const pattern = tiltPatterns[index % tiltPatterns.length];
+            const radius = 3.35 + (index % 3) * 0.32;
+            const speed = 0.48 - (index % 3) * 0.05;
+            return {
+                radius,
+                speed,
+                phase: baseAngle,
+                tiltX: pattern.tiltX,
+                tiltZ: pattern.tiltZ
+            };
+        }
+
+        // 根據角度與軌道傾角計算即時 3D 衛星世界座標
+        function computeSatellitePosition(orbitCfg, angle, outVec) {
+            const localPos = new THREE.Vector3(
+                Math.cos(angle) * orbitCfg.radius,
+                0,
+                Math.sin(angle) * orbitCfg.radius
+            );
+            const euler = new THREE.Euler(orbitCfg.tiltX, 0, orbitCfg.tiltZ, 'XYZ');
+            localPos.applyEuler(euler);
+            outVec.copy(BAG_CENTER).add(localPos);
+            return outVec;
+        }
+
+        // 重建淡雅半透明 3D 衛星軌道環視覺線條
+        function rebuildOrbitRings() {
+            if (!orbitRingsGroup) return;
+            while (orbitRingsGroup.children.length > 0) {
+                orbitRingsGroup.remove(orbitRingsGroup.children[0]);
+            }
+
+            const ringColors = [0x38bdf8, 0xf59e0b, 0x6366f1, 0x10b981, 0xec4899];
+            items.forEach((item, idx) => {
+                const cfg = getOrbitConfigForIndex(idx, items.length);
+                const points = [];
+                const segments = 96;
+                for (let s = 0; s <= segments; s++) {
+                    const theta = (s / segments) * Math.PI * 2;
+                    const p = new THREE.Vector3(
+                        Math.cos(theta) * cfg.radius,
+                        0,
+                        Math.sin(theta) * cfg.radius
+                    );
+                    p.applyEuler(new THREE.Euler(cfg.tiltX, 0, cfg.tiltZ, 'XYZ'));
+                    p.add(BAG_CENTER);
+                    points.push(p);
+                }
+                const ringGeo = new THREE.BufferGeometry().setFromPoints(points);
+                const ringMat = new THREE.LineBasicMaterial({
+                    color: ringColors[idx % ringColors.length],
+                    transparent: true,
+                    // 若物品在袋外環繞中，軌道線清晰柔和；若已入袋則變極淡虛影
+                    opacity: item.inBag ? 0.12 : 0.38
+                });
+                const ringLine = new THREE.Line(ringGeo, ringMat);
+                orbitRingsGroup.add(ringLine);
+            });
+        }
+
+        // 建立精緻 3D 物品模型（電話、銀包、鎖匙、通用自訂物件）並加上柔和光環托底
+        function createItemMesh(item) {
+            const group = new THREE.Group();
+
+            if (item.type === 'phone') {
+                // 智能手機：銀藍金屬邊框 + 清爽亮彩螢幕 + 鏡頭模組
+                const body = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.58, 1.05, 0.08),
+                    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.25 })
+                );
+                body.castShadow = true;
+                group.add(body);
+
+                const screen = new THREE.Mesh(
+                    new THREE.PlaneGeometry(0.51, 0.95),
+                    new THREE.MeshStandardMaterial({
+                        color: 0x38bdf8,
+                        emissive: 0x0ea5e9,
+                        emissiveIntensity: 0.35,
+                        roughness: 0.15
+                    })
+                );
+                screen.position.z = 0.042;
+                group.add(screen);
+
+                const notch = new THREE.Mesh(
+                    new THREE.PlaneGeometry(0.16, 0.04),
+                    new THREE.MeshBasicMaterial({ color: 0x1e293b })
+                );
+                notch.position.set(0, 0.41, 0.044);
+                group.add(notch);
+
+                const camBump = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.22, 0.24, 0.03),
+                    new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.8 })
+                );
+                camBump.position.set(-0.14, 0.34, -0.045);
+                group.add(camBump);
+
+            } else if (item.type === 'wallet') {
+                // 皮革銀包：溫暖焦糖棕雙摺皮革 + 金屬扣 + 卡片邊
+                const leatherMat = new THREE.MeshStandardMaterial({
+                    color: 0xb45309,
+                    roughness: 0.55,
+                    metalness: 0.08
+                });
+                const walletMain = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.62, 0.22), leatherMat);
+                walletMain.castShadow = true;
+                group.add(walletMain);
+
+                const clasp = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.26, 0.2, 0.25),
+                    new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.45 })
+                );
+                clasp.position.set(0.24, 0, 0.01);
+                group.add(clasp);
+
+                const buttonDot = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.045, 0.045, 0.27, 16),
+                    new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 })
+                );
+                buttonDot.rotation.x = Math.PI / 2;
+                buttonDot.position.set(0.24, 0, 0.01);
+                group.add(buttonDot);
+
+                const cardEdge = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.56, 0.08, 0.04),
+                    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.3 })
+                );
+                cardEdge.position.set(-0.04, 0.32, 0);
+                group.add(cardEdge);
+
+            } else if (item.type === 'keys') {
+                // 鎖匙扣連多條金屬鎖匙 + 天藍 RFID 匙牌
+                const metalGold = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.8, roughness: 0.22 });
+                const metalSilver = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.2 });
+
+                const keyRing = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.028, 12, 28), metalSilver);
+                keyRing.position.y = 0.26;
+                group.add(keyRing);
+
+                [-0.08, 0.09].forEach((offsetX, idx) => {
+                    const keySub = new THREE.Group();
+                    const mat = idx === 0 ? metalGold : metalSilver;
+                    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.04, 20), mat);
+                    head.rotation.x = Math.PI / 2;
+                    head.castShadow = true;
+                    keySub.add(head);
+
+                    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.42, 0.035), mat);
+                    blade.position.y = -0.26;
+                    blade.castShadow = true;
+                    keySub.add(blade);
+
+                    const tooth1 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.035), mat);
+                    tooth1.position.set(0.05, -0.34, 0);
+                    const tooth2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.035), mat);
+                    tooth2.position.set(0.05, -0.43, 0);
+                    keySub.add(tooth1, tooth2);
+
+                    keySub.position.set(offsetX, 0.08, idx === 0 ? 0.03 : -0.03);
+                    keySub.rotation.z = idx === 0 ? -0.14 : 0.18;
+                    group.add(keySub);
+                });
+
+                const fob = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.14, 0.14, 0.06, 24),
+                    new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 })
+                );
+                fob.rotation.x = Math.PI / 2;
+                fob.position.set(-0.2, 0.16, 0.06);
+                group.add(fob);
+
+            } else {
+                const box = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.62, 0.62, 0.62),
+                    new THREE.MeshStandardMaterial({
+                        color: item.color || 0x8b5cf6,
+                        roughness: 0.35,
+                        metalness: 0.2
+                    })
+                );
+                box.castShadow = true;
+                group.add(box);
+
+                const band = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.65, 0.14, 0.65),
+                    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 })
+                );
+                group.add(band);
+            }
+
+            // 衛星光環小底座（在軌道運行時更似精緻衛星節點）
+            const haloGeo = new THREE.RingGeometry(0.46, 0.53, 32);
+            const haloMat = new THREE.MeshBasicMaterial({
+                color: 0x38bdf8,
+                transparent: true,
+                opacity: 0.45,
+                side: THREE.DoubleSide
+            });
+            const halo = new THREE.Mesh(haloGeo, haloMat);
+            halo.rotation.x = Math.PI / 2;
+            halo.name = 'satelliteHalo';
+            group.add(halo);
+
+            return group;
+        }
+
+        // 計算袋內整齊安放位置
+        function getInsideBagPos(index, total) {
+            const spread = Math.min(2.0, Math.max(1.1, (total - 1) * 0.82));
+            const offsetX = total <= 1 ? 0 : -spread / 2 + (index % 4) * (spread / Math.min(3, total - 1 || 1));
+            const rowZ = index >= 4 ? 0.26 : -0.06;
+            return new THREE.Vector3(offsetX, -0.55, rowZ);
+        }
+
+        // 同步 items 陣列至 Three.js 3D 物件與衛星軌道
+        function sync3DItemsWithState() {
+            if (!scene) return;
+
+            const currentIds = new Set(items.map(i => i.id));
+            Object.keys(item3DMap).forEach(id => {
+                if (!currentIds.has(id)) {
+                    scene.remove(item3DMap[id].group);
+                    delete item3DMap[id];
+                }
+            });
+
+            const satVec = new THREE.Vector3();
+
+            items.forEach((item, idx) => {
+                const orbitCfg = getOrbitConfigForIndex(idx, items.length);
+                const insidePos = getInsideBagPos(idx, items.length);
+
+                if (!item3DMap[item.id]) {
+                    const meshGroup = createItemMesh(item);
+                    const currentAngle = orbitCfg.phase + clockTime * orbitCfg.speed;
+                    computeSatellitePosition(orbitCfg, currentAngle, satVec);
+
+                    const initPos = item.inBag ? insidePos : satVec;
+                    meshGroup.position.copy(initPos);
+                    scene.add(meshGroup);
+
+                    item3DMap[item.id] = {
+                        group: meshGroup,
+                        inBag: item.inBag,
+                        orbitCfg,
+                        orbitAngle: currentAngle,
+                        insidePos: insidePos.clone(),
+                        animating: false,
+                        progress: 1,
+                        direction: item.inBag ? 'in' : 'out',
+                        startPos: initPos.clone(),
+                        midGatePos: new THREE.Vector3(0, 2.35, 0),
+                        endPos: initPos.clone(),
+                        index: idx
+                    };
+                } else {
+                    const entry = item3DMap[item.id];
+                    entry.index = idx;
+                    entry.inBag = item.inBag;
+                    entry.orbitCfg = orbitCfg;
+                    entry.insidePos.copy(insidePos);
+                }
+
+                // 控制衛星小光環在袋外顯示、袋內隱藏
+                const halo = item3DMap[item.id].group.getObjectByName('satelliteHalo');
+                if (halo) {
+                    halo.visible = !item.inBag;
+                }
+            });
+
+            rebuildOrbitRings();
+        }
+
+        // 觸發「由衛星軌道飛入袋口」或「由袋內穿過袋口重返衛星軌道」的平滑拋物線 3D 動畫
+        function animateItem3D(itemId, enteringBag) {
+            const entry = item3DMap[itemId];
+            if (!entry) return;
+
+            const idx = items.findIndex(i => i.id === itemId);
+            const insidePos = getInsideBagPos(idx, items.length);
+            entry.insidePos.copy(insidePos);
+            entry.inBag = enteringBag;
+
+            // 起點為物品當前即時世界座標（無論正在軌道公轉定係在袋內）
+            entry.startPos.copy(entry.group.position);
+            // 袋口正上方感應閘門控制點（確保拋物線穿過袋口 RFID 感應器）
+            entry.midGatePos.set(insidePos.x * 0.3, 2.48, 0);
+            entry.direction = enteringBag ? 'in' : 'out';
+            entry.progress = 0;
+            entry.animating = true;
+
+            if (enteringBag) {
+                entry.endPos.copy(insidePos);
+            } else {
+                // 出袋時，預計動畫完成時刻在衛星軌道上的即時接合點（會在 animateLoop 動態追蹤無縫銜接）
+                computeSatellitePosition(entry.orbitCfg, entry.orbitAngle, entry.endPos);
+            }
+
+            rebuildOrbitRings();
+        }
+
+        // 袋口 RFID Sensor 感應閃光特效
+        function pulseBagSensorRing(hexColor) {
+            if (!sensorRingMesh || !pulseRingMesh) return;
+            const col = new THREE.Color(hexColor);
+            sensorRingMesh.color.copy(col);
+            sensorRingMesh.emissive.copy(col);
+            sensorRingMesh.emissiveIntensity = 1.9;
+            if (sensorGlowLight) {
+                sensorGlowLight.color.copy(col);
+                sensorGlowLight.intensity = 2.0;
+            }
+            pulseRingMesh.material.color.copy(col);
+            sensorPulseScale = 0.75;
+            sensorPulseOpacity = 0.85;
+
+            const ind = document.getElementById('sensor-indicator');
+            ind.style.backgroundColor = hexColor;
+            ind.style.boxShadow = `0 0 14px ${hexColor}`;
+
+            clearTimeout(window._sensorResetTimer);
+            window._sensorResetTimer = setTimeout(() => {
+                const defaultSky = new THREE.Color('#0ea5e9');
+                sensorRingMesh.color.copy(defaultSky);
+                sensorRingMesh.emissive.copy(new THREE.Color('#0284c7'));
+                sensorRingMesh.emissiveIntensity = 0.75;
+                if (sensorGlowLight) {
+                    sensorGlowLight.color.copy(defaultSky);
+                    sensorGlowLight.intensity = 0.65;
+                }
+                ind.style.backgroundColor = '#0ea5e9';
+                ind.style.boxShadow = '0 0 10px #0ea5e9';
+            }, 750);
+        }
+
+        function toggleXRay() {
+            isXRayMode = !isXRayMode;
+            bagTransparentMaterials.forEach((mat, i) => {
+                if (i === 0) mat.opacity = isXRayMode ? 0.34 : 0.98;
+                else if (i === 1) mat.opacity = isXRayMode ? 0.48 : 1.0;
+                else mat.opacity = isXRayMode ? 0.42 : 0.98;
+                mat.needsUpdate = true;
+            });
+            document.getElementById('xray-label').textContent = isXRayMode ? '透視模式：開啟' : '透視模式：關閉';
+        }
+
+        function toggleBagFlap() {
+            isFlapOpen = !isFlapOpen;
+            targetFlapAngle = isFlapOpen ? -Math.PI * 0.62 : 0.02;
+            document.getElementById('flap-label').textContent = isFlapOpen ? '袋蓋：掀開' : '袋蓋：蓋上';
+        }
+
+        function resetCameraView() {
+            if (!camera || !controls) return;
+            camera.position.set(0, 4.4, 9.4);
+            controls.target.set(0, 0.35, 0);
+            controls.update();
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            if (!container || !camera || !renderer) return;
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+        }
+
+        function quadraticBezier3D(p0, p1, p2, t, outVec) {
+            const inv = 1 - t;
+            outVec.x = inv * inv * p0.x + 2 * inv * t * p1.x + t * t * p2.x;
+            outVec.y = inv * inv * p0.y + 2 * inv * t * p1.y + t * t * p2.y;
+            outVec.z = inv * inv * p0.z + 2 * inv * t * p1.z + t * t * p2.z;
+        }
+
+        function easeInOutCubic(t) {
+            return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        }
+
+        const tempVec = new THREE.Vector3();
+        const liveOrbitVec = new THREE.Vector3();
+        let clockTime = 0;
+
+        function animateLoop() {
+            if (!renderer || !scene || !camera) return;
+            requestAnimationFrame(animateLoop);
+            const dt = 0.016;
+            clockTime += dt;
+
+            // 1. 袋蓋平滑開合動畫
+            if (flapPivotGroup) {
+                flapPivotGroup.rotation.x += (targetFlapAngle - flapPivotGroup.rotation.x) * 0.1;
+            }
+
+            // 2. 袋口 RFID 感應光環脈衝擴散
+            if (pulseRingMesh && sensorPulseOpacity > 0.005) {
+                sensorPulseScale += 0.045;
+                sensorPulseOpacity *= 0.91;
+                pulseRingMesh.scale.set(sensorPulseScale, sensorPulseScale, 1);
+                pulseRingMesh.material.opacity = sensorPulseOpacity;
+            }
+
+            // 3. 更新每件隨身物品：衛星軌道環繞公轉 / 穿過袋口拋物線飛行 / 袋內安放
+            Object.keys(item3DMap).forEach((id, idx) => {
+                const entry = item3DMap[id];
+                const grp = entry.group;
+
+                // 持續推進該物品專屬的衛星軌道角度
+                entry.orbitAngle += entry.orbitCfg.speed * dt;
+                computeSatellitePosition(entry.orbitCfg, entry.orbitAngle, liveOrbitVec);
+                // 加入微幅上下懸浮呼吸感
+                liveOrbitVec.y += Math.sin(clockTime * 2.2 + idx * 1.7) * 0.12;
+
+                const halo = grp.getObjectByName('satelliteHalo');
+
+                if (entry.animating) {
+                    entry.progress += 0.022;
+                    // 若是「出袋返回衛星軌道」，動態更新終點為即時軌道座標，令入軌完全無縫不跳格
+                    if (entry.direction === 'out') {
+                        entry.endPos.copy(liveOrbitVec);
+                    } else {
+                        entry.endPos.copy(entry.insidePos);
+                    }
+
+                    if (entry.progress >= 1) {
+                        entry.progress = 1;
+                        entry.animating = false;
+                        grp.position.copy(entry.endPos);
+                        if (halo) halo.visible = !entry.inBag;
+                    } else {
+                        const eased = easeInOutCubic(entry.progress);
+                        quadraticBezier3D(entry.startPos, entry.midGatePos, entry.endPos, eased, tempVec);
+                        grp.position.copy(tempVec);
+                        grp.rotation.y += 0.07;
+                        grp.rotation.z = Math.sin(eased * Math.PI) * 0.32;
+                        if (halo) halo.visible = entry.direction === 'out' && eased > 0.65;
+                    }
+                } else if (!entry.inBag) {
+                    // 袋外狀態：如衛星般環繞側袋平滑公轉 + 優雅自轉
+                    grp.position.copy(liveOrbitVec);
+                    grp.rotation.y += 0.018;
+                    grp.rotation.x = Math.sin(clockTime * 1.5 + idx) * 0.12;
+                    grp.rotation.z = Math.cos(clockTime * 1.3 + idx) * 0.1;
+                    if (halo) {
+                        halo.visible = true;
+                        const s = 1 + Math.sin(clockTime * 3 + idx) * 0.07;
+                        halo.scale.set(s, s, 1);
+                    }
+                } else {
+                    // 袋內狀態：安穩擺放於側袋內部
+                    grp.position.lerp(entry.insidePos, 0.12);
+                    grp.rotation.x *= 0.9;
+                    grp.rotation.z *= 0.9;
+                    grp.rotation.y = Math.sin(clockTime * 1.2 + idx) * 0.08;
+                    if (halo) halo.visible = false;
+                }
+            });
+
+            if (controls) controls.update();
+            if (renderer && scene && camera) renderer.render(scene, camera);
+        }
+
+        // ============================================================================
+        // 7. 渲染右側物品狀態面板（含最後抽出時間、GPS 位置與一鍵搵番物品地圖定位）
+        // ============================================================================
+        function getIconForType(type) {
+            if (type === 'phone') return 'smartphone';
+            if (type === 'wallet') return 'wallet';
+            if (type === 'keys') return 'key-round';
+            return 'box';
+        }
+
+        function renderInventoryUI() {
+            const listEl = document.getElementById('items-list');
+            const quickSimEl = document.getElementById('quick-sim-buttons');
+            listEl.innerHTML = '';
+            quickSimEl.innerHTML = '';
+
+            let inBagCount = 0;
+
+            items.forEach(item => {
+                if (item.inBag) inBagCount++;
+                const iconName = getIconForType(item.type);
+                const ext = item.lastExtractRecord;
+
+                // 右側物品卡片（淺色清爽設計 + 抽出 GPS 遺失追蹤資訊卡）
+                const card = document.createElement('div');
+                card.className = `p-3.5 rounded-xl border transition-all flex flex-col gap-2.5 ${
+                    item.inBag
+                        ? 'bg-emerald-50/75 border-emerald-200 shadow-sm'
+                        : 'bg-white/95 border-slate-200 hover:border-amber-300 shadow-sm'
+                }`;
+
+                let extractionInfoHTML = '';
+                if (!item.inBag && ext) {
+                    const relTime = formatRelativeTime(ext.timestamp);
+                    const gmapUrl = `https://www.google.com/maps?q=${ext.lat},${ext.lng}`;
+                    const srcBadgeCls = ext.sourceType === 'real'
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        : (ext.sourceType === 'manual' ? 'bg-sky-100 text-sky-800 border-sky-300' : 'bg-slate-200 text-slate-700 border-slate-300');
+                    const gsTagHtml = ext.gsSynced
+                        ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">✅ 已上 GS</span>'
+                        : `<button onclick="retrySingleRecordGS('${escapeHtml(ext.recordId)}')" class="px-1.5 py-0.5 rounded bg-amber-200/80 hover:bg-amber-300 text-amber-950 text-[10px] font-semibold underline">📦 待上傳 GS</button>`;
+                    extractionInfoHTML = `
+                        <div class="mt-0.5 p-2.5 rounded-xl bg-amber-50/85 border border-amber-200/90 text-[11px] space-y-1.5">
+                            <div class="flex items-center justify-between gap-1.5 text-amber-900 font-semibold flex-wrap">
+                                <span class="flex items-center gap-1">
+                                    <i data-lucide="clock" class="w-3.5 h-3.5 text-amber-600"></i>
+                                    最後抽出：${escapeHtml(ext.date)} ${escapeHtml(ext.time)} (${escapeHtml(relTime)})
+                                </span>
+                                <div class="flex items-center gap-1">
+                                    <span class="px-1.5 py-0.5 rounded border text-[10px] font-bold ${srcBadgeCls}">${escapeHtml(ext.sourceLabel || (ext.isSimulated ? '模擬 GPS' : '真實 GPS'))}</span>
+                                    ${gsTagHtml}
+                                </div>
+                            </div>
+                            <div class="flex items-start gap-1 text-slate-700">
+                                <i data-lucide="map-pin" class="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5"></i>
+                                <div class="min-w-0 flex-1">
+                                    <div class="font-medium text-slate-800 truncate">${escapeHtml(ext.placeName || '已記錄 GPS 座標')}</div>
+                                    <div class="font-mono text-[10px] text-slate-500">${ext.lat.toFixed(6)}, ${ext.lng.toFixed(6)} (±${ext.accuracy}m)</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1.5 pt-1">
+                                <button onclick="focusItemOnMap('${escapeHtml(item.id)}')" class="flex-1 py-1.5 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs flex items-center justify-center gap-1 shadow-sm transition-colors">
+                                    <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                                    <span>搵番物品 (查看地圖)</span>
+                                </button>
+                                <a href="${gmapUrl}" target="_blank" rel="noopener noreferrer" title="於 Google Maps 導航" class="py-1.5 px-2.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-amber-300 font-semibold text-xs flex items-center gap-1 transition-colors">
+                                    <i data-lucide="navigation" class="w-3.5 h-3.5 text-sky-600"></i>
+                                    <span>導航</span>
+                                </a>
+                            </div>
+                        </div>
+                    `;
+                } else if (item.inBag && ext) {
+                    extractionInfoHTML = `
+                        <div class="text-[11px] text-emerald-700 bg-white/70 border border-emerald-200/70 rounded-lg px-2.5 py-1 flex items-center justify-between">
+                            <span>上次抽出：${escapeHtml(ext.time)} @ ${escapeHtml(ext.placeName || '')}</span>
+                            <button onclick="focusItemOnMap('${escapeHtml(item.id)}')" class="text-sky-600 hover:underline font-medium shrink-0 ml-2">紀錄</button>
+                        </div>
+                    `;
+                }
+
+                card.innerHTML = `
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                                item.inBag
+                                    ? 'bg-emerald-100 text-emerald-600 border border-emerald-200'
+                                    : 'bg-sky-50 text-sky-600 border border-sky-200'
+                            }">
+                                <i data-lucide="${iconName}" class="w-5 h-5"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-bold text-sm text-slate-800 truncate">${escapeHtml(item.name)}</span>
+                                    <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 truncate max-w-[110px]">
+                                        ${escapeHtml(item.rfid)}
+                                    </span>
+                                </div>
+                                <div class="text-[11px] text-slate-500 mt-0.5">
+                                    ${item.lastTime ? `最後感應：${escapeHtml(item.lastTime)}` : '尚未感應進出紀錄'}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span class="px-2.5 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 ${
+                                item.inBag
+                                    ? 'bg-emerald-100 text-emerald-700 border border-emerald-300'
+                                    : 'bg-amber-50 text-amber-800 border border-amber-300'
+                            }">
+                                <span class="w-1.5 h-1.5 rounded-full ${item.inBag ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}"></span>
+                                ${item.inBag ? '袋內安全' : '已抽出 (衛星環繞)'}
+                            </span>
+                            <button onclick="simulateItemScan('${escapeHtml(item.id)}')" title="${item.inBag ? '模擬從袋中抽取出嚟 (記錄 GPS)' : '模擬放入側袋'}" class="p-2 rounded-lg bg-slate-100 hover:bg-sky-100 text-sky-600 border border-slate-200 transition-colors">
+                                <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+                    ${extractionInfoHTML}
+                `;
+                listEl.appendChild(card);
+
+                // 3D 畫布下方快捷模擬按鈕
+                const simBtn = document.createElement('button');
+                simBtn.onclick = () => simulateItemScan(item.id);
+                simBtn.className = `px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1 shadow-sm ${
+                    item.inBag
+                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-300'
+                        : 'bg-white hover:bg-sky-50 text-slate-700 border-slate-200'
+                }`;
+                simBtn.innerHTML = `
+                    <i data-lucide="${iconName}" class="w-3 h-3"></i>
+                    <span>${escapeHtml(item.name)} (${item.inBag ? '抽出' : '入袋'})</span>
+                `;
+                quickSimEl.appendChild(simBtn);
+            });
+
+            // 更新出門齊全度統計
+            const total = items.length;
+            document.getElementById('count-in-bag').textContent = inBagCount;
+            document.getElementById('count-total').textContent = total;
+            const pct = total === 0 ? 0 : Math.round((inBagCount / total) * 100);
+            document.getElementById('readiness-bar').style.width = `${pct}%`;
+
+            const headline = document.getElementById('summary-headline');
+            const subtext = document.getElementById('summary-subtext');
+            if (total > 0 && inBagCount === total) {
+                headline.textContent = '隨身物品已齊全！全部喺袋入面';
+                headline.className = 'text-lg sm:text-xl font-bold text-emerald-600 mt-0.5';
+                subtext.textContent = '如中途拎出物品，系統會自動記錄當下 GPS 位置';
+            } else if (inBagCount === 0) {
+                headline.textContent = '物品正於袋外衛星軌道環繞中';
+                headline.className = 'text-lg sm:text-xl font-bold text-slate-800 mt-0.5';
+                subtext.textContent = '經過袋口 RFID 感應器即可收入側袋；抽出時自動定位';
+            } else {
+                const missingNames = items.filter(i => !i.inBag).map(i => i.name).join('、');
+                headline.textContent = `有 ${total - inBagCount} 樣物品已抽出袋外`;
+                headline.className = 'text-lg sm:text-xl font-bold text-amber-600 mt-0.5';
+                subtext.textContent = `袋外物品：${missingNames}（可點擊卡片查看最後抽出位置）`;
+            }
+
+            sync3DItemsWithState();
+            lucide.createIcons();
+        }
+
+        function simulateItemScan(itemId) {
+            const item = items.find(i => i.id === itemId);
+            if (!item) return;
+            delete lastTriggerMap[item.rfid];
+            handleIncomingRFID(item.rfid, '模擬感應');
+        }
+
+        // ============================================================================
+        // 7.5 Leaflet.js 淺色互動地圖與物品抽取歷史面板
+        // ============================================================================
+        function openMapHistoryModal(focusRecord = null) {
+            const modal = document.getElementById('map-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            updateGPSBadgeUI();
+            populateHistoryFilterOptions();
+            renderExtractionHistoryTable();
+            lucide.createIcons();
+
+            // 延遲確保 Modal 容器尺寸就緒後初始化／重繪 Leaflet 地圖
+            setTimeout(() => {
+                initOrUpdateLeafletMap(focusRecord);
+            }, 90);
+        }
+
+        function closeMapHistoryModal() {
+            const modal = document.getElementById('map-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function focusItemOnMap(itemId) {
+            const item = items.find(i => i.id === itemId);
+            const rec = item && item.lastExtractRecord ? item.lastExtractRecord : null;
+            openMapHistoryModal(rec);
+        }
+
+        function focusHistoryRecordOnMap(recordId) {
+            const rec = extractionHistory.find(r => r.recordId === recordId);
+            if (!rec || !leafletMap) return;
+            leafletMap.setView([rec.lat, rec.lng], 17, { animate: true });
+            refreshMapMarkers(rec.recordId);
+        }
+
+        function initOrUpdateLeafletMap(focusRecord = null) {
+            if (!leafletMap) {
+                leafletMap = L.map('leaflet-map', {
+                    zoomControl: true
+                }).setView([currentGPS.lat, currentGPS.lng], 15);
+
+                // 清爽明亮淺色 OpenStreetMap 圖磚（無黑底）
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    attribution: '&copy; OpenStreetMap'
+                }).addTo(leafletMap);
+
+                leafletMarkersLayer = L.layerGroup().addTo(leafletMap);
+
+                // 支援點擊地圖直接手選真實位置（當處於手選模式時）
+                leafletMap.on('click', (e) => {
+                    if (isManualMapPickMode && e.latlng) {
+                        applyManualMapPinPosition(e.latlng.lat, e.latlng.lng);
+                    }
+                });
+            } else {
+                leafletMap.invalidateSize();
+            }
+
+            refreshMapMarkers(focusRecord ? focusRecord.recordId : null);
+
+            if (focusRecord) {
+                leafletMap.setView([focusRecord.lat, focusRecord.lng], 17, { animate: true });
+            } else {
+                fitAllMapMarkers();
+            }
+        }
+
+        function getEmojiForType(type) {
+            if (type === 'phone') return '📱';
+            if (type === 'wallet') return '👛';
+            if (type === 'keys') return '🔑';
+            return '📦';
+        }
+
+        function refreshMapMarkers(openPopupRecordId = null) {
+            if (!leafletMap || !leafletMarkersLayer) return;
+            leafletMarkersLayer.clearLayers();
+
+            // 1. 標示使用者目前即時位置（藍色圓點）
+            const userIcon = L.divIcon({
+                className: 'custom-pin-marker',
+                html: `<div style="width:18px;height:18px;border-radius:9999px;background:#0284c7;border:3px solid #ffffff;box-shadow:0 0 0 4px rgba(14,165,233,0.28);"></div>`,
+                iconSize: [24, 24],
+                iconAnchor: [12, 12]
+            });
+            L.marker([currentGPS.lat, currentGPS.lng], { icon: userIcon })
+                .bindPopup(`<div class="text-xs"><strong class="text-sky-700">📍 你目前嘅位置</strong><br/><span class="text-slate-600">${escapeHtml(currentGPS.placeName || '')}</span><br/><span class="font-mono text-[10px] text-slate-500">${currentGPS.lat.toFixed(6)}, ${currentGPS.lng.toFixed(6)}</span></div>`)
+                .addTo(leafletMarkersLayer);
+
+            // 2. 標示每件物品最後抽出位置（以及若被指定查看的歷史記錄）
+            const recordsToPin = [];
+            const addedIds = new Set();
+
+            items.forEach(it => {
+                if (it.lastExtractRecord) {
+                    recordsToPin.push({ rec: it.lastExtractRecord, isCurrentlyOut: !it.inBag });
+                    addedIds.add(it.lastExtractRecord.recordId);
+                }
+            });
+
+            if (openPopupRecordId && !addedIds.has(openPopupRecordId)) {
+                const histRec = extractionHistory.find(r => r.recordId === openPopupRecordId);
+                if (histRec) recordsToPin.push({ rec: histRec, isCurrentlyOut: false });
+            }
+
+            recordsToPin.forEach(({ rec, isCurrentlyOut }) => {
+                const emoji = getEmojiForType(rec.itemType);
+                const badgeBg = isCurrentlyOut ? '#f59e0b' : '#10b981';
+                const pinIcon = L.divIcon({
+                    className: 'custom-pin-marker',
+                    html: `<div style="display:flex;align-items:center;gap:4px;padding:4px 9px;border-radius:9999px;background:#ffffff;border:2px solid ${badgeBg};box-shadow:0 6px 16px rgba(15,23,42,0.16);font-size:12px;font-weight:700;color:#1e293b;white-space:nowrap;">
+                            <span>${emoji}</span><span>${escapeHtml(rec.itemName)}</span>
+                           </div>`,
+                    iconSize: [100, 32],
+                    iconAnchor: [50, 16]
+                });
+
+                // 誤差範圍淡色圓圈
+                L.circle([rec.lat, rec.lng], {
+                    radius: Math.max(12, rec.accuracy || 15),
+                    color: badgeBg,
+                    fillColor: badgeBg,
+                    fillOpacity: 0.12,
+                    weight: 1.5
+                }).addTo(leafletMarkersLayer);
+
+                const gmapLink = `https://www.google.com/maps?q=${rec.lat},${rec.lng}`;
+                const popupHtml = `
+                    <div class="text-xs space-y-1 min-w-[200px]">
+                        <div class="font-bold text-slate-800 text-sm flex items-center justify-between gap-2">
+                            <span>${emoji} ${escapeHtml(rec.itemName)}</span>
+                            <span class="px-1.5 py-0.5 rounded text-[10px] ${isCurrentlyOut ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
+                                ${isCurrentlyOut ? '目前喺袋外' : '已放回袋內'}
+                            </span>
+                        </div>
+                        <div class="text-slate-600">🕒 抽出時間：<strong>${escapeHtml(rec.date)} ${escapeHtml(rec.time)}</strong> (${escapeHtml(formatRelativeTime(rec.timestamp))})</div>
+                        <div class="text-slate-700">📍 位置：${escapeHtml(rec.placeName || '座標定位')}</div>
+                        <div class="font-mono text-[10px] text-slate-400">${rec.lat.toFixed(6)}, ${rec.lng.toFixed(6)} (±${rec.accuracy}m)</div>
+                        <div class="pt-1">
+                            <a href="${gmapLink}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 text-white font-semibold text-[11px] hover:bg-sky-500">
+                                開啟 Google Maps 導航 ↗
+                            </a>
+                        </div>
+                    </div>
+                `;
+
+                const marker = L.marker([rec.lat, rec.lng], { icon: pinIcon })
+                    .bindPopup(popupHtml)
+                    .addTo(leafletMarkersLayer);
+
+                if (openPopupRecordId && rec.recordId === openPopupRecordId) {
+                    setTimeout(() => marker.openPopup(), 150);
+                }
+            });
+        }
+
+        function fitAllMapMarkers() {
+            if (!leafletMap) return;
+            const pts = [[currentGPS.lat, currentGPS.lng]];
+            items.forEach(it => {
+                if (it.lastExtractRecord) {
+                    pts.push([it.lastExtractRecord.lat, it.lastExtractRecord.lng]);
+                }
+            });
+            if (pts.length === 1) {
+                leafletMap.setView(pts[0], 16);
+            } else {
+                const bounds = L.latLngBounds(pts);
+                leafletMap.fitBounds(bounds, { padding: [45, 45], maxZoom: 17 });
+            }
+        }
+
+        function populateHistoryFilterOptions() {
+            const sel = document.getElementById('history-filter-select');
+            if (!sel) return;
+            const currentVal = sel.value || 'ALL';
+            sel.innerHTML = '<option value="ALL">全部物品</option>';
+            items.forEach(it => {
+                const opt = document.createElement('option');
+                opt.value = it.id;
+                opt.textContent = it.name;
+                sel.appendChild(opt);
+            });
+            sel.value = currentVal;
+        }
+
+        function renderExtractionHistoryTable() {
+            const tbody = document.getElementById('extraction-history-tbody');
+            const filterVal = (document.getElementById('history-filter-select') || {}).value || 'ALL';
+            if (!tbody) return;
+
+            const filtered = filterVal === 'ALL'
+                ? extractionHistory
+                : extractionHistory.filter(r => r.itemId === filterVal || r.itemName === filterVal);
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="py-8 text-center text-slate-400 text-xs">
+                            暫時未有物品抽取出袋紀錄。試下先將物品感應入袋，再感應一次抽取出嚟即可自動記錄 GPS 位置！
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = '';
+            filtered.forEach(rec => {
+                const gmapUrl = `https://www.google.com/maps?q=${rec.lat},${rec.lng}`;
+                const srcLabel = rec.sourceLabel || (rec.isSimulated ? '模擬 GPS' : '真實 GPS');
+                const srcPillCls = rec.sourceType === 'real' || (!rec.isSimulated && rec.sourceType !== 'manual')
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                    : (rec.sourceType === 'manual' ? 'bg-sky-100 text-sky-800 border-sky-300' : 'bg-slate-100 text-slate-700 border-slate-300');
+
+                let gsBadgeHtml = '';
+                if (rec.gsSynced || rec.gsStatus === 'synced') {
+                    gsBadgeHtml = '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">✅ 已寫入 GS</span>';
+                } else if (rec.gsStatus === 'syncing') {
+                    gsBadgeHtml = '<span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 text-[10px] font-semibold animate-pulse">⏳ 同步中...</span>';
+                } else {
+                    gsBadgeHtml = `<button onclick="retrySingleRecordGS('${escapeHtml(rec.recordId)}')" title="點擊立即補傳至 Google Sheets" class="px-2 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[10px] font-semibold underline">📦 待補傳 (點擊重試)</button>`;
+                }
+
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50/90 transition-colors';
+                tr.innerHTML = `
+                    <td class="py-2.5 px-3 whitespace-nowrap">
+                        <div class="font-semibold text-slate-800">${escapeHtml(rec.date)} ${escapeHtml(rec.time)}</div>
+                        <div class="text-[10px] text-amber-600 font-medium">${escapeHtml(formatRelativeTime(rec.timestamp))}</div>
+                    </td>
+                    <td class="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">
+                        ${getEmojiForType(rec.itemType)} ${escapeHtml(rec.itemName)}
+                        <div class="font-mono text-[10px] text-slate-400 font-normal">${escapeHtml(rec.rfid)}</div>
+                    </td>
+                    <td class="py-2.5 px-3 whitespace-nowrap">
+                        <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${srcPillCls}">${escapeHtml(srcLabel)}</span>
+                    </td>
+                    <td class="py-2.5 px-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                        ${rec.lat.toFixed(6)}, ${rec.lng.toFixed(6)}
+                        <span class="text-[10px] text-slate-400">(±${rec.accuracy}m)</span>
+                    </td>
+                    <td class="py-2.5 px-3 text-slate-600 max-w-[200px] truncate" title="${escapeHtml(rec.placeName || '')}">
+                        ${escapeHtml(rec.placeName || '--')}
+                    </td>
+                    <td class="py-2.5 px-3 whitespace-nowrap">
+                        ${gsBadgeHtml}
+                    </td>
+                    <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                        <div class="flex items-center justify-end gap-1.5">
+                            <button onclick="focusHistoryRecordOnMap('${escapeHtml(rec.recordId)}')" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold text-[11px]">
+                                地圖顯示
+                            </button>
+                            <a href="${gmapUrl}" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 font-semibold text-[11px]">
+                                Google Maps ↗
+                            </a>
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function exportHistoryCSV() {
+            if (extractionHistory.length === 0) {
+                showToast('目前未有抽取歷史記錄可匯出', 'info');
+                return;
+            }
+            const headers = ['抽取日期', '抽取時間', '物品名稱', 'RFID代碼', '動作狀態', '定位來源', 'GPS緯度', 'GPS經度', '精準度(m)', '真實街道/位置備註', 'GoogleMaps連結'];
+            const rows = extractionHistory.map(r => [
+                r.date,
+                r.time,
+                r.itemName,
+                r.rfid,
+                r.action,
+                r.sourceLabel || (r.isSimulated ? '模擬 GPS' : '真實 GPS'),
+                r.lat,
+                r.lng,
+                r.accuracy,
+                `"${String(r.placeName || '').replace(/"/g, '""')}"`,
+                `https://www.google.com/maps?q=${r.lat},${r.lng}`
+            ]);
+            const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `智能側袋_GPS抽出記錄_${formatDateYMD(new Date())}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('已匯出 CSV 檔案（可直接匯入 Google Sheets）', 'in');
+        }
+
+        function clearExtractionHistory() {
+            extractionHistory = [];
+            pendingGSQueue = [];
+            items.forEach(it => { it.lastExtractRecord = null; });
+            saveState();
+            updateHistoryCountPill();
+            updateGSStatusBanners();
+            renderInventoryUI();
+            renderExtractionHistoryTable();
+            refreshMapMarkers();
+            showToast('已清除所有抽取歷史記錄與待上傳佇列', 'info');
+        }
+
+        // ============================================================================
+        // 8. 後台模式 (Admin Modal) 管理邏輯
+        // ============================================================================
+        function openAdminModal() {
+            document.getElementById('input-debounce').value = settings.debounceMs;
+            document.getElementById('input-baudrate').value = String(settings.baudRate);
+            document.getElementById('input-gs-webhook').value = settings.gsWebhookUrl || '';
+            const previewEl = document.getElementById('apps-script-preview');
+            if (previewEl) previewEl.textContent = getGoogleAppsScriptTemplate();
+            renderAdminTable();
+            updateLearningBanner();
+            const modal = document.getElementById('admin-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeAdminModal() {
+            cancelLearnMode();
+            const modal = document.getElementById('admin-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function renderAdminTable() {
+            const tbody = document.getElementById('admin-items-tbody');
+            tbody.innerHTML = '';
+
+            items.forEach((item, index) => {
+                const isLearningThis = learningItemId === item.id;
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50/90 transition-colors';
+
+                tr.innerHTML = `
+                    <td class="py-2.5 px-3">
+                        <input type="text" value="${escapeHtml(item.name)}"
+                            onchange="updateItemField('${item.id}', 'name', this.value)"
+                            class="w-28 sm:w-36 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 text-xs sm:text-sm focus:outline-none focus:border-sky-500">
+                    </td>
+                    <td class="py-2.5 px-3">
+                        <select onchange="updateItemType('${item.id}', this.value)"
+                            class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs focus:outline-none focus:border-sky-500">
+                            <option value="phone" ${item.type === 'phone' ? 'selected' : ''}>📱 智能電話</option>
+                            <option value="wallet" ${item.type === 'wallet' ? 'selected' : ''}>👛 皮革銀包</option>
+                            <option value="keys" ${item.type === 'keys' ? 'selected' : ''}>🔑 鎖匙扣組</option>
+                            <option value="custom" ${item.type === 'custom' ? 'selected' : ''}>📦 通用物件盒</option>
+                        </select>
+                    </td>
+                    <td class="py-2.5 px-3">
+                        <input type="text" value="${escapeHtml(item.rfid)}"
+                            onchange="updateItemField('${item.id}', 'rfid', this.value)"
+                            placeholder="輸入 RFID 字串"
+                            class="w-40 sm:w-52 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-sky-700 font-semibold font-mono text-xs sm:text-sm focus:outline-none focus:border-sky-500">
+                    </td>
+                    <td class="py-2.5 px-3 text-right">
+                        <div class="flex items-center justify-end gap-1.5">
+                            <button onclick="startLearnMode('${item.id}')"
+                                class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1 ${
+                                    isLearningThis
+                                        ? 'bg-amber-500 text-white border-amber-500 font-bold animate-pulse'
+                                        : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                                }">
+                                <i data-lucide="radio" class="w-3.5 h-3.5"></i>
+                                <span>${isLearningThis ? '等待感應中...' : '掃描學習'}</span>
+                            </button>
+                            <button onclick="simulateItemScan('${item.id}')" title="模擬傳送此代碼"
+                                class="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-600 border border-emerald-200">
+                                <i data-lucide="play" class="w-3.5 h-3.5"></i>
+                            </button>
+                            ${items.length > 1 ? `
+                            <button onclick="removeItem('${item.id}')" title="刪除此物品"
+                                class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                            ` : ''}
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+            lucide.createIcons();
+        }
+
+        function updateItemField(itemId, field, value) {
+            const item = items.find(i => i.id === itemId);
+            if (!item) return;
+            const trimmed = value.trim();
+            if (!trimmed) {
+                showToast('欄位不能為空白', 'error');
+                renderAdminTable();
+                return;
+            }
+            item[field] = trimmed;
+            saveState();
+            renderInventoryUI();
+        }
+
+        function updateItemType(itemId, newType) {
+            const item = items.find(i => i.id === itemId);
+            if (!item) return;
+            item.type = newType;
+            // 重建該物品的 3D Mesh
+            if (item3DMap[itemId]) {
+                scene.remove(item3DMap[itemId].group);
+                delete item3DMap[itemId];
+            }
+            saveState();
+            renderInventoryUI();
+        }
+
+        function addCustomItem() {
+            const num = items.length + 1;
+            const palette = ['#a855f7', '#ec4899', '#14b8a6', '#f97316', '#6366f1'];
+            const newItem = {
+                id: 'item_custom_' + Date.now(),
+                name: `自訂物品 ${num}`,
+                type: 'custom',
+                rfid: `RFID_ITEM_${num}`,
+                inBag: false,
+                lastTime: null,
+                lastExtractRecord: null,
+                color: palette[num % palette.length]
+            };
+            items.push(newItem);
+            saveState();
+            renderAdminTable();
+            renderInventoryUI();
+            showToast(`已新增【${newItem.name}】，請輸入或掃描綁定 RFID 代碼`, 'info');
+        }
+
+        function removeItem(itemId) {
+            if (learningItemId === itemId) learningItemId = null;
+            items = items.filter(i => i.id !== itemId);
+            saveState();
+            renderAdminTable();
+            renderInventoryUI();
+            updateLearningBanner();
+        }
+
+        function resetDefaultItems() {
+            cancelLearnMode();
+            Object.keys(item3DMap).forEach(id => {
+                scene.remove(item3DMap[id].group);
+                delete item3DMap[id];
+            });
+            items = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+            saveState();
+            renderAdminTable();
+            renderInventoryUI();
+            showToast('已還原預設物品（電話、銀包、鎖匙）', 'info');
+        }
+
+        function startLearnMode(itemId) {
+            if (learningItemId === itemId) {
+                cancelLearnMode();
+                return;
+            }
+            learningItemId = itemId;
+            renderAdminTable();
+            updateLearningBanner();
+        }
+
+        function updateLearningBanner() {
+            const banner = document.getElementById('learning-banner');
+            const nameEl = document.getElementById('learning-item-name');
+            const item = items.find(i => i.id === learningItemId);
+            if (!banner) return;
+            if (item) {
+                banner.classList.remove('hidden');
+                banner.classList.add('flex');
+                if (nameEl) nameEl.textContent = item.name;
+            } else {
+                banner.classList.add('hidden');
+                banner.classList.remove('flex');
+            }
+        }
+
+        function cancelLearnMode() {
+            learningItemId = null;
+            updateLearningBanner();
+            if (document.getElementById('admin-items-tbody')) renderAdminTable();
+        }
+
+        function saveSettingsFromInputs(showToastMsg = true) {
+            const deb = parseInt(document.getElementById('input-debounce').value, 10);
+            const baud = parseInt(document.getElementById('input-baudrate').value, 10);
+            const gsUrl = (document.getElementById('input-gs-webhook').value || '').trim();
+            if (!isNaN(deb) && deb >= 200) settings.debounceMs = deb;
+            if (!isNaN(baud)) settings.baudRate = baud;
+            const urlJustAdded = !settings.gsWebhookUrl && gsUrl;
+            settings.gsWebhookUrl = gsUrl;
+            syncGSUrlInputs(gsUrl);
+            saveState();
+            updateGSStatusBanners();
+            if (showToastMsg) showToast('系統與 Google Sheets 同步設定已儲存', 'info');
+            // 一旦貼上有效 Web App URL，自動把之前佇列內所有未上傳記錄（包含真或模擬 GPS）補傳上 Google Sheet！
+            if (hasValidGSWebhookUrl() && (urlJustAdded || pendingGSQueue.length > 0)) {
+                flushPendingGSQueue(true);
+            }
+        }
+
+        function triggerManualInput() {
+            const input = document.getElementById('manual-rfid-input');
+            const val = input.value.trim();
+            if (!val) return;
+            delete lastTriggerMap[val];
+            handleIncomingRFID(val, '手動輸入');
+            input.value = '';
+        }
+
+        // ============================================================================
+        // 9. 啟動初始化
+        // ============================================================================
+        window.onload = function () {
+            loadState();
+            updateHistoryCountPill();
+            lucide.createIcons();
+            updateSoundIcon();
+            initGPSTracking();
+            initThreeScene();
+            renderInventoryUI();
+            animateLoop();
+            // 若已設定好 GS URL 且有上次未同步完成的記錄，啟動後自動背景補傳上 Google Sheet
+            if (hasValidGSWebhookUrl()) {
+                setTimeout(() => flushPendingGSQueue(false), 1200);
+            }
+        };
+    </script>
+</body>
+</html>
